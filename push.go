@@ -111,7 +111,7 @@ func (p *Push) start(s *Server) {
 			panic("jmap: Push.Key is not valid: " + err.Error())
 		}
 		p.public = base64.RawURLEncoding.EncodeToString(b)
-		s.caps[vapidCapability] = map[string]string{"applicationServerKey": p.public}
+		s.caps[vapidCapability] = capability{server: map[string]string{"applicationServerKey": p.public}}
 	}
 	if p.client == nil {
 		p.client = newPushClient()
@@ -252,7 +252,7 @@ type pushMethods struct {
 	p *Push
 }
 
-func (h *pushMethods) get(ctx context.Context, c *call) (any, error) {
+func (h *pushMethods) get(ctx context.Context, c *Call) (any, error) {
 	var in struct {
 		IDs        []ID     `json:"ids"`
 		Properties []string `json:"properties"`
@@ -307,7 +307,7 @@ func (h *pushMethods) get(ctx context.Context, c *call) (any, error) {
 	}{list, sortedKeys(missing)}, nil
 }
 
-func (h *pushMethods) set(ctx context.Context, c *call) (any, error) {
+func (h *pushMethods) set(ctx context.Context, c *Call) (any, error) {
 	var in struct {
 		Create  map[ID]object `json:"create"`
 		Update  map[ID]object `json:"update"`

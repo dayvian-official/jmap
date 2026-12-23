@@ -204,7 +204,7 @@ func (s *Server) httpError(w http.ResponseWriter, r *http.Request, method string
 	problem(w, status, "about:blank", "", e.Error())
 }
 
-func copyBlobs(ctx context.Context, c *call) (any, error) {
+func copyBlobs(ctx context.Context, c *Call) (any, error) {
 	var in struct {
 		From *ID  `json:"fromAccountId"`
 		To   *ID  `json:"accountId"`

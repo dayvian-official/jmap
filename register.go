@@ -13,7 +13,7 @@ import (
 )
 
 // Register adds an object type to the server. The name is the JMAP name, such
-// as "Todo", and capability is the URI that clients ask for. For your own types
+// as "Todo", and uri is the capability that clients ask for. For your own types
 // that is a URL on a domain you own.
 //
 // The struct T needs a field ID with the tag `json:"id"`. Its other fields are
@@ -23,25 +23,27 @@ import (
 //
 // The store may also implement [Writer] or [Separate]. Register panics if the
 // type cannot work, so a mistake shows when the program starts.
-func Register[T any](s *Server, capability, name string, store Reader[T]) {
+func Register[T any](s *Server, uri, name string, store Reader[T]) {
 	if s.started {
 		panic("jmap: Register was called after the first request")
 	}
-	if capability == "" || capability == CoreCapability || name == "" || strings.Contains(name, "/") {
-		panic(fmt.Sprintf("jmap: cannot register %q with capability %q", name, capability))
+	if uri == "" || uri == CoreCapability || name == "" || strings.Contains(name, "/") {
+		panic(fmt.Sprintf("jmap: cannot register %q with capability %q", name, uri))
 	}
 	s.init()
 	if _, ok := s.methods[name+"/get"]; ok {
 		panic("jmap: " + name + " is registered twice")
 	}
-	o := &objects[T]{kind: describe(reflect.TypeFor[T]()), capability: capability, store: store}
-	s.caps[capability] = struct{}{}
-	s.types = append(s.types, objectType{name, capability, func(ctx context.Context, account ID) (State, error) {
+	o := &objects[T]{kind: describe(reflect.TypeFor[T]()), capability: uri, store: store}
+	if _, ok := s.caps[uri]; !ok {
+		s.caps[uri] = capability{}
+	}
+	s.types = append(s.types, objectType{name, uri, func(ctx context.Context, account ID) (State, error) {
 		_, state, err := store.Get(ctx, account, []ID{}, []string{"id"})
 		return state, err
 	}})
-	s.methods[name+"/get"] = method{capability, o.get}
-	s.methods[name+"/changes"] = method{capability, o.changes}
+	s.methods[name+"/get"] = method{uri, o.get}
+	s.methods[name+"/changes"] = method{uri, o.changes}
 
 	w, isWriter := store.(Writer[T])
 	sep, isSeparate := store.(Separate[T])
@@ -58,7 +60,7 @@ func Register[T any](s *Server, capability, name string, store Reader[T]) {
 	default:
 		return
 	}
-	s.methods[name+"/set"] = method{capability, o.set}
+	s.methods[name+"/set"] = method{uri, o.set}
 }
 
 type separateTx[T any] struct {
@@ -86,7 +88,7 @@ func (o *objects[T]) idOf(v *T) ID {
 	return ID(reflect.ValueOf(v).Elem().FieldByIndex(o.id).String())
 }
 
-func (o *objects[T]) get(ctx context.Context, c *call) (any, error) {
+func (o *objects[T]) get(ctx context.Context, c *Call) (any, error) {
 	var in struct {
 		AccountID  *ID      `json:"accountId"`
 		IDs        []ID     `json:"ids"`
@@ -178,7 +180,7 @@ func (o *objects[T]) get(ctx context.Context, c *call) (any, error) {
 	}{a.ID, state, list, append(notFound, sortedKeys(missing)...)}, nil
 }
 
-func (o *objects[T]) changes(ctx context.Context, c *call) (any, error) {
+func (o *objects[T]) changes(ctx context.Context, c *Call) (any, error) {
 	var in struct {
 		AccountID  *ID    `json:"accountId"`
 		SinceState *State `json:"sinceState"`
@@ -206,6 +208,7 @@ func (o *objects[T]) changes(ctx context.Context, c *call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var only *[]string
 	seen := map[ID]bool{}
 	for _, id := range slices.Concat(ch.Created, ch.Updated, ch.Destroyed) {
 		if seen[id] {
@@ -219,7 +222,12 @@ func (o *objects[T]) changes(ctx context.Context, c *call) (any, error) {
 	if ch.More && ch.New == *in.SinceState {
 		return nil, errors.New("the store says there is more, but the state did not move")
 	}
-	return struct {
+	if ctx.Value(updatedPropertiesKey{}) != nil {
+		if only = &ch.Only; ch.Only == nil || len(ch.Created)+len(ch.Destroyed) > 0 {
+			only = new([]string)
+		}
+	}
+	return withNulls(struct {
 		AccountID ID    `json:"accountId"`
 		OldState  State `json:"oldState"`
 		NewState  State `json:"newState"`
@@ -227,7 +235,27 @@ func (o *objects[T]) changes(ctx context.Context, c *call) (any, error) {
 		Created   []ID  `json:"created"`
 		Updated   []ID  `json:"updated"`
 		Destroyed []ID  `json:"destroyed"`
-	}{a.ID, *in.SinceState, ch.New, ch.More, ch.Created, ch.Updated, ch.Destroyed}, nil
+
+		Only *[]string `json:"updatedProperties,omitzero"`
+	}{a.ID, *in.SinceState, ch.New, ch.More, list(ch.Created), list(ch.Updated), list(ch.Destroyed), only})
+}
+
+// list makes sure that an empty list is not null.
+func list(ids []ID) []ID {
+	if ids == nil {
+		return []ID{}
+	}
+	return ids
+}
+
+type updatedPropertiesKey struct{}
+
+// WithUpdatedProperties adds "updatedProperties" to the response of a /changes
+// method. Use it with [Server.Wrap] for types that have it.
+func WithUpdatedProperties(next Handler) Handler {
+	return func(ctx context.Context, c *Call) (any, error) {
+		return next(context.WithValue(ctx, updatedPropertiesKey{}, true), c)
+	}
 }
 
 type setArguments struct {
@@ -274,7 +302,7 @@ func put[V any](m *map[ID]V, id ID, v V) {
 	(*m)[id] = v
 }
 
-func (o *objects[T]) set(ctx context.Context, c *call) (any, error) {
+func (o *objects[T]) set(ctx context.Context, c *Call) (any, error) {
 	var in setArguments
 	if err := c.decode(&in); err != nil {
 		return nil, err
@@ -317,7 +345,7 @@ func (o *objects[T]) set(ctx context.Context, c *call) (any, error) {
 // setter runs one /set inside a transaction.
 type setter[T any] struct {
 	o       *objects[T]
-	c       *call
+	c       *Call
 	tx      Tx[T]
 	created map[ID]ID // new in this call
 	changed bool

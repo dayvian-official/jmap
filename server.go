@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
-	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -52,7 +51,7 @@ type Server struct {
 	limits   Limits
 	started  bool
 	methods  map[string]method
-	caps     map[string]any
+	caps     map[string]capability
 	types    []objectType
 	mux      *http.ServeMux
 	eventGap time.Duration
@@ -127,7 +126,7 @@ func (s *Server) init() {
 	if s.methods != nil {
 		return
 	}
-	s.caps = map[string]any{CoreCapability: struct{}{}}
+	s.caps = map[string]capability{CoreCapability: {}}
 	s.methods = map[string]method{"Core/echo": {CoreCapability, echo}}
 }
 
@@ -208,7 +207,9 @@ func (s *Server) session(u User) session {
 		UploadURL:       s.URL + "/jmap/upload/{accountId}",
 		EventSourceURL:  s.URL + "/jmap/events?types={types}&closeafter={closeafter}&ping={ping}",
 	}
-	maps.Copy(out.Capabilities, s.caps)
+	for uri, c := range s.caps {
+		out.Capabilities[uri] = c.value()
+	}
 	core := coreCapability{
 		CollationAlgorithms:   s.Collations,
 		MaxSizeRequest:        s.limits.SizeRequest,
@@ -223,11 +224,11 @@ func (s *Server) session(u User) session {
 	out.Capabilities[CoreCapability] = core
 	for _, a := range u.Accounts {
 		caps := map[string]any{}
-		for c := range s.caps {
+		for c, info := range s.caps {
 			if c == CoreCapability || c == vapidCapability || !a.supports(c) {
 				continue
 			}
-			caps[c] = struct{}{}
+			caps[c] = info.of(a)
 			if _, ok := out.PrimaryAccounts[c]; !ok && a.Personal {
 				out.PrimaryAccounts[c] = a.ID
 			}

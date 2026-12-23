@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // Querier searches and sorts objects. F is a struct with the conditions that a
@@ -75,6 +76,7 @@ type Sort struct {
 	Property   string
 	Descending bool
 	Collation  string // one of Server.Collations, or empty
+	Keyword    string // for a sort on a keyword of an email, such as "hasKeyword"
 }
 
 // Result is a part of a sorted list.
@@ -145,6 +147,26 @@ func (q Query[F]) Page(all []ID, state State) (Result, error) {
 	return r, nil
 }
 
+// Delta compares a list with an earlier version, given the complete new list
+// and what [Reader.Changes] returned since q.State. Use it only if the place of
+// an object depends on nothing but the object itself.
+func (q Since[F]) Delta(all []ID, ch Changes) (Delta, error) {
+	if ch.More {
+		return Delta{}, ErrTooManyChanges
+	}
+	place := make(map[ID]int, len(all))
+	for i, id := range all {
+		place[id] = i
+	}
+	d := Delta{Removed: slices.Concat(ch.Updated, ch.Destroyed), New: ch.New, Total: len(all)}
+	for _, id := range slices.Concat(ch.Created, ch.Updated) {
+		if i, ok := place[id]; ok {
+			d.Added = append(d.Added, Added{id, i})
+		}
+	}
+	return d, nil
+}
+
 // RegisterQuery lets clients search a type that [Register] added before. The
 // store implements [Querier], and may implement [QueryChanger].
 func RegisterQuery[F any](s *Server, name string, store Querier[F]) {
@@ -172,11 +194,12 @@ type comparator struct {
 	Property    *string `json:"property"`
 	IsAscending *bool   `json:"isAscending"`
 	Collation   *string `json:"collation"`
+	Keyword     *string `json:"keyword"`
 }
 
 const maxInt = 1<<53 - 1
 
-func (o queries[F]) query(ctx context.Context, c *call) (any, error) {
+func (o queries[F]) query(ctx context.Context, c *Call) (any, error) {
 	var in struct {
 		AccountID *ID              `json:"accountId"`
 		Filter    jsontext.Value   `json:"filter"`
@@ -244,7 +267,7 @@ func (o queries[F]) query(ctx context.Context, c *call) (any, error) {
 	return out, nil
 }
 
-func (o queries[F]) changes(ctx context.Context, c *call) (any, error) {
+func (o queries[F]) changes(ctx context.Context, c *Call) (any, error) {
 	var in struct {
 		AccountID *ID              `json:"accountId"`
 		Filter    jsontext.Value   `json:"filter"`
@@ -306,14 +329,10 @@ func (o queries[F]) changes(ctx context.Context, c *call) (any, error) {
 	return out, nil
 }
 
-func parseQuery[F any](c *call, filter jsontext.Value, sort []jsontext.Value) (*Filter[F], []Sort, error) {
-	var f *Filter[F]
-	if !isNull(filter) {
-		f = new(Filter[F])
-		budget := maxConditions
-		if err := parseFilter(filter, f, 1, &budget); err != nil {
-			return nil, nil, err
-		}
+func parseQuery[F any](c *Call, filter jsontext.Value, sort []jsontext.Value) (*Filter[F], []Sort, error) {
+	f, err := ParseFilter[F](filter)
+	if err != nil {
+		return nil, nil, err
 	}
 	if len(sort) > maxSorts {
 		return nil, nil, ErrUnsupportedSort
@@ -331,6 +350,12 @@ func parseQuery[F any](c *call, filter jsontext.Value, sort []jsontext.Value) (*
 			return nil, nil, badArguments("a sort needs a property")
 		}
 		s := Sort{Property: *in.Property, Descending: in.IsAscending != nil && !*in.IsAscending}
+		if in.Keyword != nil {
+			if !strings.HasSuffix(s.Property, "Keyword") {
+				return nil, nil, ErrUnsupportedSort
+			}
+			s.Keyword = *in.Keyword
+		}
 		if in.Collation != nil {
 			if !slices.Contains(c.server.Collations, *in.Collation) {
 				return nil, nil, ErrUnsupportedSort
@@ -340,6 +365,20 @@ func parseQuery[F any](c *call, filter jsontext.Value, sort []jsontext.Value) (*
 		sorts = append(sorts, s)
 	}
 	return f, sorts, nil
+}
+
+// ParseFilter reads the "filter" argument of a method that you write yourself.
+// It returns nil if there is no filter.
+func ParseFilter[F any](raw jsontext.Value) (*Filter[F], error) {
+	if isNull(raw) {
+		return nil, nil
+	}
+	f := new(Filter[F])
+	budget := maxConditions
+	if err := parseFilter(raw, f, 1, &budget); err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 // A filter usually becomes a database query, so its size is limited.
