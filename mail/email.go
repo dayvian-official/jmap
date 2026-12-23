@@ -328,6 +328,9 @@ func (m *server) registerEmails(s *jmap.Server) {
 	s.Handle(Capability, "Email/copy", func(ctx context.Context, c *jmap.Call) (any, error) { return m.copyEmails(ctx, c, set) })
 	s.Handle(Capability, "Email/parse", m.parseEmails)
 	s.Handle(Capability, "SearchSnippet/get", m.snippets)
+	for _, name := range []string{"Email/set", "Email/import", "Email/parse"} {
+		s.Wrap(name, m.blobs.(blobs).reading)
+	}
 	s.Watch(Capability, "EmailDelivery", m.Emails.Deliveries)
 }
 
@@ -342,6 +345,17 @@ type view struct {
 
 	fields     map[string]field // of Properties
 	partFields map[string]field // of BodyProperties
+	left       int              // bytes that the answer may still have
+}
+
+// maxProperties is far above what a client needs. Every property costs work for
+// every message, or even for every part of it.
+const maxProperties = 200
+
+// spend counts what goes into the answer, before it takes memory.
+func (v *view) spend(n int) bool {
+	v.left -= n
+	return v.left >= 0
 }
 
 var (
@@ -352,7 +366,11 @@ var (
 	partProperties = []string{"partId", "blobId", "size", "name", "type", "charset", "disposition", "cid", "language", "location"}
 )
 
-func (v *view) check(defaults []string) error {
+func (v *view) check(defaults []string, left int) error {
+	v.left = left
+	if len(v.Properties) > maxProperties || len(v.BodyProperties) > maxProperties {
+		return &jmap.Error{Type: "invalidArguments", Description: fmt.Sprintf("at most %d properties are allowed", maxProperties)}
+	}
 	refuse := func(name string) error {
 		return &jmap.Error{Type: "invalidArguments", Description: fmt.Sprintf("the property %q does not exist or cannot have this form", name)}
 	}
@@ -406,6 +424,9 @@ func (v *view) show(blob jmap.ID, m *Message, s *Summary) (map[string]any, error
 		if err != nil {
 			return nil, err
 		}
+		if !v.spend(len(b)) {
+			return nil, jmap.ErrRequestTooLarge
+		}
 		if err := json.Unmarshal(b, &summary); err != nil {
 			return nil, err
 		}
@@ -419,12 +440,12 @@ func (v *view) show(blob jmap.ID, m *Message, s *Summary) (map[string]any, error
 	}
 	for _, name := range v.Properties {
 		if f, ok := v.fields[name]; ok {
-			out[name] = f.value(m.Headers)
+			out[name] = f.value(m.Headers, v.spend)
 			continue
 		}
 		switch name {
 		case "headers":
-			out[name] = m.Headers
+			out[name] = v.headers(m.Headers)
 		case "bodyStructure":
 			out[name] = v.part(blob, m.Body, true)
 		case "textBody":
@@ -441,7 +462,17 @@ func (v *view) show(blob jmap.ID, m *Message, s *Summary) (map[string]any, error
 			}
 		}
 	}
+	if v.left < 0 {
+		return nil, jmap.ErrRequestTooLarge
+	}
 	return out, nil
+}
+
+func (v *view) headers(list []Header) []Header {
+	for _, h := range list {
+		v.spend(len(h.Name) + len(h.Value) + overhead)
+	}
+	return append([]Header{}, list...)
 }
 
 func (v *view) values(m *Message) map[string]bodyValue {
@@ -453,6 +484,12 @@ func (v *view) values(m *Message) map[string]bodyValue {
 			}
 			text, ok := p.Text()
 			text, short := truncate(text, int(min(v.MaxValue, 1<<31-1)), p.Type == "text/html")
+			if !v.spend(len(text) + overhead) {
+				return
+			}
+			if short {
+				text = strings.Clone(text) // or else all of it stays in memory
+			}
 			out[p.ID] = bodyValue{text, !ok, short}
 		}
 	}
@@ -482,8 +519,11 @@ func (v *view) part(blob jmap.ID, p *Part, deep bool) map[string]any {
 		names = append(slices.Clone(names), "subParts") // or else a tree shows nothing
 	}
 	for _, name := range names {
+		if !v.spend(len(name) + overhead) {
+			break
+		}
 		if f, ok := v.partFields[name]; ok {
-			out[name] = f.value(p.Headers)
+			out[name] = f.value(p.Headers, v.spend)
 			continue
 		}
 		switch name {
@@ -497,7 +537,7 @@ func (v *view) part(blob jmap.ID, p *Part, deep bool) map[string]any {
 		case "size":
 			out[name] = len(p.Content())
 		case "headers":
-			out[name] = append([]Header{}, p.Headers...)
+			out[name] = v.headers(p.Headers)
 		case "name":
 			out[name] = text(p.Name)
 		case "type":
@@ -545,7 +585,7 @@ func (m *server) getEmails(ctx context.Context, c *jmap.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := in.check(slices.Concat(metadata, summaryProperties, bodyProperties)); err != nil {
+	if err := in.check(slices.Concat(metadata, summaryProperties, bodyProperties), c.Left()); err != nil {
 		return nil, err
 	}
 	limit := c.Limits().ObjectsInGet
@@ -583,7 +623,6 @@ func (m *server) getEmails(ctx context.Context, c *jmap.Call) (any, error) {
 		return nil, jmap.ErrRequestTooLarge
 	}
 	list := []any{}
-	left := m.budget()
 	for i := range found {
 		if err := ctx.Err(); err != nil {
 			return nil, err // the client is gone
@@ -615,13 +654,6 @@ func (m *server) getEmails(ctx context.Context, c *jmap.Call) (any, error) {
 		out, err := in.show(e.BlobID, parsed, short)
 		if err != nil {
 			return nil, err
-		}
-		if values, ok := out["bodyValues"].(map[string]bodyValue); ok {
-			for _, v := range values {
-				if left.spend(len(v.Value)) != nil {
-					return nil, jmap.ErrRequestTooLarge
-				}
-			}
 		}
 		out["id"] = e.ID
 		for _, name := range in.Properties {
@@ -796,6 +828,9 @@ func (m *server) setEmails(ctx context.Context, c *jmap.Call, set jmap.Handler) 
 			continue
 		}
 		b := builder{maxSize: m.Limits.Attachments, open: func(id jmap.ID) ([]byte, error) {
+			if err := left.spend(0); err != nil {
+				return nil, err // read nothing more
+			}
 			content, err := m.load(ctx, a.ID, id)
 			if err == nil {
 				err = left.spend(len(content))
@@ -882,7 +917,11 @@ func (m *server) importEmails(ctx context.Context, c *jmap.Call, set jmap.Handle
 			refused[key] = jmap.Invalid("an import needs a blobId and mailboxIds, and can have keywords and receivedAt", "blobId")
 			continue
 		}
-		raw, err := m.load(ctx, a.ID, *sent.BlobID)
+		var raw []byte
+		err := left.spend(0)
+		if err == nil {
+			raw, err = m.load(ctx, a.ID, *sent.BlobID)
+		}
 		if errors.Is(err, jmap.ErrNotFound) {
 			err = jmap.Invalid("there is no such file", "blobId")
 		}
@@ -1043,7 +1082,11 @@ func (m *server) copyEmails(ctx context.Context, c *jmap.Call, set jmap.Handler)
 			refused[key] = jmap.ErrNotFound
 			continue
 		}
-		raw, err := m.load(ctx, from.ID, e.BlobID)
+		var raw []byte
+		err := left.spend(0)
+		if err == nil {
+			raw, err = m.load(ctx, from.ID, e.BlobID)
+		}
 		if err == nil {
 			err = left.spend(len(raw))
 		}
@@ -1123,7 +1166,7 @@ func (m *server) parseEmails(ctx context.Context, c *jmap.Call) (any, error) {
 	if len(in.BlobIDs) > c.Limits().ObjectsInGet {
 		return nil, jmap.ErrRequestTooLarge
 	}
-	if err := in.check(slices.Concat(summaryProperties, bodyProperties)); err != nil {
+	if err := in.check(slices.Concat(summaryProperties, bodyProperties), c.Left()); err != nil {
 		return nil, err
 	}
 	parsed := map[jmap.ID]any{}

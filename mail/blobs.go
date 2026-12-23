@@ -65,13 +65,9 @@ func (b blobs) read(ctx context.Context, account, id jmap.ID, depth int) ([]byte
 		if depth >= maxNested {
 			return nil, jmap.ErrNotFound
 		}
-		raw, err := b.read(ctx, account, message, depth+1)
+		m, err := b.parse(ctx, account, message, depth+1)
 		if err != nil {
 			return nil, err
-		}
-		m, err := Parse(raw)
-		if err != nil {
-			return nil, jmap.ErrNotFound
 		}
 		for _, p := range m.All() {
 			if p.ID == part {
@@ -93,6 +89,45 @@ func (b blobs) read(ctx context.Context, account, id jmap.ID, depth int) ([]byte
 		return nil, jmap.ErrTooLarge
 	}
 	return content, nil
+}
+
+// opened remembers the latest message of which a call read a part, because a
+// call can ask for many parts of it. It also limits how much is read for parts.
+type opened struct {
+	account, id jmap.ID
+	message     *Message
+	left        int64
+}
+
+type openedKey struct{}
+
+// reading is for calls that can read many parts.
+func (b blobs) reading(next jmap.Handler) jmap.Handler {
+	return func(ctx context.Context, c *jmap.Call) (any, error) {
+		return next(context.WithValue(ctx, openedKey{}, &opened{left: 2 * b.limit}), c)
+	}
+}
+
+func (b blobs) parse(ctx context.Context, account, id jmap.ID, depth int) (*Message, error) {
+	o, _ := ctx.Value(openedKey{}).(*opened)
+	if o != nil && o.message != nil && o.account == account && o.id == id {
+		return o.message, nil
+	}
+	if o != nil && o.left < 0 {
+		return nil, jmap.ErrTooLarge
+	}
+	raw, err := b.read(ctx, account, id, depth)
+	if err != nil {
+		return nil, err
+	}
+	m, err := Parse(raw)
+	if err != nil {
+		return nil, jmap.ErrNotFound
+	}
+	if o != nil {
+		o.account, o.id, o.message, o.left = account, id, m, o.left-int64(len(raw))
+	}
+	return m, nil
 }
 
 // load returns a whole file. The error is jmap.ErrNotFound for an ID that

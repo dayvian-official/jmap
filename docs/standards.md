@@ -63,7 +63,12 @@ The suite does not cover everything, and it tests the library together with the 
 - An empty return address in the envelope is refused.
 - A new submission may contain the `undoStatus` "pending" or "final", although only the server sets it. Some clients send it. The value is ignored.
 - `bodyStructure` always has `subParts`, also if `bodyProperties` leaves it out, because a tree without them shows nothing.
-- One call can handle messages of twice the maximum size together. More gives `tooLarge` or `requestTooLarge`.
+- One call can read or build messages of twice the maximum size together. More gives `tooLarge` or `requestTooLarge`.
+- The answers to one request have a maximum size together, `Limits.SizeResponse`. A call that comes after that gives `requestTooLarge` and does nothing.
+- One call can ask for at most 200 properties, and 200 for each part.
+- Only the first 2 MB of the header fields of a message are read, and the first 10,000 addresses or message IDs of one field.
+- A message with a line in its header that is not a field cannot be sent, because the receiver could see another sender than the server checked.
+- `Mailbox/query` with `sortAsTree` looks at the first 100 levels.
 - Attached messages can be opened up to eight levels deep.
 
 ## Other standards

@@ -123,6 +123,12 @@ func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, u User) {
 		problem(w, http.StatusNotFound, "about:blank", "", "There is no such file.")
 		return
 	}
+	leave := s.enter("download", u.Name, s.limits.ConcurrentDownloads)
+	if leave == nil {
+		problem(w, http.StatusTooManyRequests, "about:blank", "", "Too many downloads at the same time.")
+		return
+	}
+	defer leave()
 	content, err := s.Blobs.Download(WithUser(r.Context(), u), account.ID, blob)
 	if err != nil {
 		s.httpError(w, r, "download", err)
@@ -239,6 +245,9 @@ func copyBlobs(ctx context.Context, c *Call) (any, error) {
 	for _, id := range in.IDs {
 		if copied[id] != nil || failed[id] != nil {
 			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err // the client is gone
 		}
 		made, err := copyBlob(ctx, c.server, from.ID, to.ID, id)
 		if err == nil {

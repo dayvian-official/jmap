@@ -22,6 +22,7 @@ type Call struct {
 	user       User
 	capability string
 	created    map[ID]ID // creation IDs of the whole request
+	left       int
 	report     func(error)
 	then       []followUp
 }
@@ -30,6 +31,11 @@ type followUp struct {
 	name string
 	args jsontext.Value
 }
+
+// Left returns how many bytes the answers to this request may still have
+// together. A method that can return a lot stops before that, with
+// [ErrRequestTooLarge].
+func (c *Call) Left() int { return c.left }
 
 // Decode reads all arguments into a struct and refuses unknown ones.
 func (c *Call) Decode(v any) error { return c.decode(v) }

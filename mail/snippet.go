@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/dayvian-official/jmap"
 )
@@ -56,22 +57,22 @@ func closes(r []rune, q rune) bool {
 
 const (
 	maxTerms    = 50
-	maxSnippet  = 255 // bytes
-	maxSearched = 1 << 18
+	maxSnippet  = 255     // bytes
+	maxSearched = 1 << 18 // bytes of the subject and of the text
 )
 
 // terms collects the words that a filter looks for in the subject and the text.
-func terms(f *jmap.Filter[EmailFilter], subject, body *[][]rune) {
+func terms(f *jmap.Filter[EmailFilter], subject, body *[]string) {
 	if f == nil || f.Operator == "NOT" {
 		return
 	}
 	for i := range f.Conditions {
 		terms(&f.Conditions[i], subject, body)
 	}
-	add := func(to *[][]rune, s string) {
+	add := func(to *[]string, s string) {
 		for _, w := range Words(s) {
-			if len(*to) < maxTerms {
-				*to = append(*to, lower([]rune(clean(w))))
+			if w = lower(clean(w)); w != "" && len(*to) < maxTerms {
+				*to = append(*to, w)
 			}
 		}
 	}
@@ -81,56 +82,70 @@ func terms(f *jmap.Filter[EmailFilter], subject, body *[][]rune) {
 	add(body, f.Condition.Body)
 }
 
-func lower(r []rune) []rune {
-	out := make([]rune, len(r))
-	for i, c := range r {
-		out[i] = unicode.ToLower(c)
-	}
-	return out
+// lower returns s in lower case. Every character keeps its size, so a place in
+// the result is the same place in s.
+func lower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if l := unicode.ToLower(r); utf8.RuneLen(l) == utf8.RuneLen(r) {
+			return l
+		}
+		return r
+	}, s)
 }
 
-// match returns the length of the longest term at the start of r, or 0.
-func match(r []rune, terms [][]rune) int {
-	longest := 0
-next:
-	for _, t := range terms {
-		if len(t) <= longest || len(t) > len(r) {
-			continue
-		}
-		for i := range t {
-			if r[i] != t[i] {
-				continue next
+// finder finds terms in a text from left to right. It remembers where each term
+// comes next, so the work does not depend on what the text and the terms are.
+type finder struct {
+	text  string
+	terms []string
+	next  []int
+}
+
+func newFinder(text string, terms []string) *finder {
+	f := &finder{text, terms, make([]int, len(terms))}
+	for i := range f.next {
+		f.next[i] = -1
+	}
+	return f
+}
+
+// find returns the first match that starts at from or later. At the same place
+// the longest term wins.
+func (f *finder) find(from int) (at, length int) {
+	at = len(f.text)
+	for i, t := range f.terms {
+		if f.next[i] < from {
+			if n := strings.Index(f.text[from:], t); n >= 0 {
+				f.next[i] = from + n
+			} else {
+				f.next[i] = len(f.text)
 			}
 		}
-		longest = len(t)
+		if n := f.next[i]; n < at || n == at && n < len(f.text) && len(t) > length {
+			at, length = n, len(t)
+		}
 	}
-	return longest
+	return at, length
 }
 
 // highlight returns HTML with the terms marked, or nil if there are none in s.
 // A limit above 0 is the maximum size, and gives the piece around the first
 // match.
-func highlight(s string, terms [][]rune, limit int) any {
-	r := []rune(s)
-	low := lower(r)
-	first := -1
-	for i := range low {
-		if match(low[i:], terms) > 0 {
-			first = i
-			break
-		}
-	}
-	if first < 0 {
+func highlight(s string, terms []string, limit int) any {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	f := newFinder(lower(s), terms)
+	at, length := f.find(0)
+	if length == 0 {
 		return nil
 	}
 	from := 0
-	if limit > 0 && first > 40 {
-		from = first - 40
-		for i := from; i < first; i++ { // start at a word
-			if r[i] == ' ' {
-				from = i + 1
-				break
-			}
+	if limit > 0 && at > 40 {
+		from = at - 40
+		for !utf8.RuneStart(s[from]) {
+			from++
+		}
+		if n := strings.IndexByte(s[from:at], ' '); n >= 0 { // start at a word
+			from += n + 1
 		}
 	}
 	var out strings.Builder
@@ -141,16 +156,19 @@ func highlight(s string, terms [][]rune, limit int) any {
 		out.WriteString(piece)
 		return true
 	}
-	for i := from; i < len(r); {
-		n := match(low[i:], terms)
-		piece := escape(string(r[i : i+max(n, 1)]))
-		if n > 0 {
-			piece = "<mark>" + piece + "</mark>"
+	for from < len(s) {
+		for from < at {
+			_, n := utf8.DecodeRuneInString(s[from:])
+			if !add(escape(s[from : from+n])) {
+				return out.String()
+			}
+			from += n
 		}
-		if !add(piece) {
+		if length == 0 || !add("<mark>"+escape(s[at:at+length])+"</mark>") {
 			break
 		}
-		i += max(n, 1)
+		from = at + length
+		at, length = f.find(from)
 	}
 	return out.String()
 }
@@ -185,7 +203,7 @@ func (m *server) snippets(ctx context.Context, c *jmap.Call) (any, error) {
 	if err := (emails{m}).normalise(filter); err != nil {
 		return nil, err
 	}
-	var subject, body [][]rune
+	var subject, body []string
 	terms(filter, &subject, &body)
 
 	ids := []jmap.ID{}
@@ -225,7 +243,7 @@ func (m *server) snippets(ctx context.Context, c *jmap.Call) (any, error) {
 				parsed = broken(raw)
 			}
 			if raw, ok := last(parsed.Headers, "Subject"); ok {
-				out.Subject = highlight(parseText(raw), subject, 0)
+				out.Subject = highlight(parseText(raw[:min(len(raw), maxSearched)]), subject, 0)
 			}
 			text := parsed.Text()
 			if len(text) > maxSearched {

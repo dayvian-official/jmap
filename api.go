@@ -94,8 +94,9 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
 		created = map[ID]ID{}
 	}
 	ctx := WithUser(r.Context(), u)
-	refs := references{budget: s.limits.SizeRequest}
+	refs := references{budget: s.limits.SizeRequest, largest: s.limits.SizeRequest}
 	responses := make([]invocation, 0, len(req.MethodCalls))
+	left := s.limits.SizeResponse
 	for _, in := range req.MethodCalls {
 		if ctx.Err() != nil {
 			return // the client is gone
@@ -109,7 +110,13 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
 			if i > 0 {
 				m = s.methods[queue[i].name]
 			}
-			out, then, err := s.run(ctx, r, u, m, queue[i], created, &refs)
+			var out jsontext.Value
+			var then []followUp
+			err := error(ErrRequestTooLarge)
+			if left > 0 || i > 0 { // what follows from a call that worked must happen
+				out, then, err = s.run(ctx, r, u, m, queue[i], created, &refs, left)
+			}
+			left -= len(out)
 			res := invocation{queue[i].name, out, in.id}
 			if err != nil {
 				res = invocation{"error", s.clientError(r, queue[i].name, err), in.id}
@@ -161,7 +168,7 @@ func (s *Server) enter(what, name string, limit int) (leave func()) {
 
 func unknownMethod(context.Context, *Call) (any, error) { return nil, &Error{Type: "unknownMethod"} }
 
-func (s *Server) run(ctx context.Context, r *http.Request, u User, m method, in followUp, created map[ID]ID, refs *references) (out jsontext.Value, then []followUp, err error) {
+func (s *Server) run(ctx context.Context, r *http.Request, u User, m method, in followUp, created map[ID]ID, refs *references, left int) (out jsontext.Value, then []followUp, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if p == http.ErrAbortHandler {
@@ -177,7 +184,7 @@ func (s *Server) run(ctx context.Context, r *http.Request, u User, m method, in 
 	if err := refs.resolve(args); err != nil {
 		return nil, nil, err
 	}
-	c := &Call{Args: args, server: s, user: u, capability: m.capability, created: created, report: func(err error) { s.report(r, in.name, err) }}
+	c := &Call{Args: args, server: s, user: u, capability: m.capability, created: created, left: left, report: func(err error) { s.report(r, in.name, err) }}
 	res, err := m.run(ctx, c)
 	if err != nil {
 		return nil, nil, err
@@ -236,6 +243,7 @@ func echo(_ context.Context, c *Call) (any, error) { return c.Args, nil }
 // section 3.7). The budget limits the work, because references can multiply.
 type references struct {
 	budget    int
+	largest   int // answer that may be parsed
 	responses []response
 }
 
@@ -299,6 +307,9 @@ func (f *references) lookup(id, name, path string) (any, error) {
 			return nil, errReference
 		}
 		if r.parsed == nil {
+			if len(r.args) > f.largest {
+				return nil, &Error{Type: "requestTooLarge", Description: "The answer is too large to refer to."}
+			}
 			if err := json.Unmarshal(r.args, &r.parsed); err != nil {
 				return nil, err
 			}
