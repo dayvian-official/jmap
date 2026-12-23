@@ -30,6 +30,8 @@ type nodeFilter struct {
 }
 
 func (s *nodes) Query(_ context.Context, _ jmap.ID, q jmap.Query[nodeFilter]) (jmap.Result, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if len(q.Sort) > 0 && q.Sort[0].Property != "id" {
 		return jmap.Result{}, jmap.ErrUnsupportedSort
 	}
@@ -252,6 +254,16 @@ func events(t *testing.T, base, query, lastID string) (next func() string, stop 
 
 func TestEvents(t *testing.T) {
 	srv := newServer(seed(), nil)
+	signIn := srv.Authenticate
+	srv.Authenticate = func(r *http.Request) (jmap.User, error) {
+		// All accounts share one store here. With more than one, a change in
+		// the middle of reading the states would arrive as two events.
+		u, err := signIn(r)
+		if err == nil {
+			u.Accounts = u.Accounts[:1]
+		}
+		return u, err
+	}
 	srv.SetEventGap(time.Millisecond)
 	ts := httptest.NewServer(srv)
 	defer ts.Close()

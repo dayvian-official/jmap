@@ -43,6 +43,8 @@ type nodes struct {
 }
 
 func (s *nodes) Get(ctx context.Context, _ jmap.ID, ids []jmap.ID, props []string) (out []Node, _ jmap.State, _ error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.failed {
 		return nil, "", errors.New("secret database address")
 	}
@@ -61,6 +63,8 @@ func (s *nodes) Get(ctx context.Context, _ jmap.ID, ids []jmap.ID, props []strin
 func (s *nodes) state() jmap.State { return jmap.State(fmt.Sprint("s", s.n)) }
 
 func (s *nodes) Changes(_ context.Context, _ jmap.ID, since jmap.State, max int) (jmap.Changes, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if since == "bad" { // breaks the rules
 		return jmap.Changes{Created: []jmap.ID{"a"}, Updated: []jmap.ID{"a"}, New: "x"}, nil
 	}
