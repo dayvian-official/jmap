@@ -30,7 +30,7 @@ func TestServer(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	r.SetBasicAuth("demo", "demo")
 	w := httptest.NewRecorder()
-	newServer(&store{}).ServeHTTP(w, r)
+	newServer("localhost:8080", &store{}).ServeHTTP(w, r)
 	if want := `"list":[{"done":false,"id":"t0","title":"Buy milk"}]`; w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 		t.Fatalf("got %d %s", w.Code, w.Body)
 	}

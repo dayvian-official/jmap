@@ -3,6 +3,7 @@
 package main
 
 import (
+	"flag"
 	"log"
 	"net/http"
 
@@ -24,13 +25,16 @@ func login(r *http.Request) (jmap.User, error) {
 	return jmap.User{Name: name, Accounts: []jmap.Account{{ID: "demo", Name: "Demo", Personal: true}}}, nil
 }
 
-func newServer(todos *store) *jmap.Server {
-	srv := &jmap.Server{URL: "http://localhost:8080", Authenticate: login}
+func newServer(addr string, todos *store) *jmap.Server {
+	srv := &jmap.Server{URL: "http://" + addr, Authenticate: login}
 	jmap.Register(srv, "https://example.com/jmap/todo", "Todo", todos)
 	return srv
 }
 
 func main() {
-	log.Println("listening on http://localhost:8080/.well-known/jmap")
-	log.Fatal(http.ListenAndServe("localhost:8080", newServer(&store{})))
+	addr := flag.String("addr", "localhost:8080", "where to listen")
+	flag.Parse()
+	srv := newServer(*addr, &store{})
+	log.Printf("listening on http://%s/.well-known/jmap", *addr)
+	log.Fatal(http.ListenAndServe(*addr, srv))
 }

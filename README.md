@@ -9,7 +9,7 @@ You describe an object as a struct and implement a few storage methods. The libr
 ## Try it
 
 ```sh
-go run ./examples/todo
+go run ./examples/todo      # add -addr localhost:9000 if the port is taken
 ```
 
 ```sh
@@ -69,7 +69,7 @@ Each check is named after the rule it covers, such as "a refused object leaves t
 
 ## Development
 
-Needs Go 1.27.
+Needs Go 1.27.5 or later, because older versions have security problems in the packages used here.
 
 ```sh
 go vet ./... && go test ./...
