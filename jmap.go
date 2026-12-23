@@ -144,9 +144,9 @@ type Separate[T any] interface {
 // Error is an error that the client may see. Every other error is reported to
 // the client as "serverFail" without details.
 type Error struct {
-	Type        string   `json:"type"`
-	Description string   `json:"description,omitzero"`
-	Properties  []string `json:"properties,omitzero"`
+	Type        string   `json:"type"`                 // from the standard, such as "notFound"
+	Description string   `json:"description,omitzero"` // for a developer to read
+	Properties  []string `json:"properties,omitzero"`  // that caused an "invalidProperties"
 
 	// Extra has the members that some types of error need, such as
 	// "existingId" for "alreadyExists".

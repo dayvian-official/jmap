@@ -1,9 +1,12 @@
+// This example has its own module, so that the library does not get a database
+// driver. It has no versions of its own. Run it from a clone of the repository.
+// To copy it into a project of your own, remove the replace line at the end.
 module github.com/dayvian-official/jmap/examples/postgres
 
 go 1.27.5
 
 require (
-	github.com/dayvian-official/jmap v0.0.0
+	github.com/dayvian-official/jmap v0.1.0
 	github.com/jackc/pgx/v5 v5.13.0
 )
 

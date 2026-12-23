@@ -12,7 +12,8 @@ import (
 	"github.com/dayvian-official/jmap"
 )
 
-// Message is a parsed message (RFC 5322).
+// Message is a parsed message (RFC 5322). Use it in one goroutine at a time,
+// because parts are decoded when they are first read.
 type Message struct {
 	Headers []Header
 	Body    *Part // the whole tree

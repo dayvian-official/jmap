@@ -175,7 +175,8 @@ type PushError struct {
 	Status int
 	// RetryAfter is how long the push service asks to wait, or 0.
 	RetryAfter time.Duration
-	Err        error
+	// Err is why there was no answer, or nil if there was one.
+	Err error
 }
 
 func (e *PushError) Error() string {

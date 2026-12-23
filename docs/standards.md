@@ -38,7 +38,6 @@ The suite does not cover everything, and it tests the library together with the 
 - Two updates in one call cannot swap a unique value, unless the storage checks it only at the end of the transaction. RFC 8620 asks for this in section 5.3.
 - `/changes` returns at most `maxObjectsInGet` IDs, so the result fits in one `/get`.
 - An update of an object that the same call destroys is refused with `willDestroy`, which the RFC allows.
-
 - A push to an address contains the state of every type the client asked for in the changed accounts, also of types that did not change.
 - When a push address does not accept the first message, the subscription is refused instead of kept.
 

@@ -65,6 +65,7 @@ type EmailQuery struct {
 // EmailQueryChanger is an optional addition to [Emails]. See
 // [jmap.QueryChanger].
 type EmailQueryChanger interface {
+	// QueryChanges returns the difference with an earlier result.
 	QueryChanges(ctx context.Context, account jmap.ID, q EmailSince) (jmap.Delta, error)
 }
 
