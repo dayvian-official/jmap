@@ -170,7 +170,7 @@ func TestBlobs(t *testing.T) {
 	srv := newServer(seed(), nil)
 	srv.Blobs, srv.Limits.SizeUpload = f, 10
 	w := send(srv, "POST", "/jmap/upload/a", strings.NewReader("hello"), "Content-Type", "text/plain")
-	if want := `{"accountId":"a","blobId":"b0","type":"text/plain","size":5}`; w.Code != 201 || w.Body.String() != want {
+	if want := `{"accountId":"a","blobId":"b0","type":"text/plain","size":5}`; w.Code != 200 || w.Body.String() != want {
 		t.Errorf("got %d %s", w.Code, w.Body)
 	}
 	for _, x := range []struct {

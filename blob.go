@@ -107,7 +107,8 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request, u User) {
 		}
 		return
 	}
-	respond(w, http.StatusCreated, "application/json", struct {
+	// The standard does not say which code, and some clients only accept 200.
+	respond(w, http.StatusOK, "application/json", struct {
 		AccountID ID     `json:"accountId"`
 		BlobID    ID     `json:"blobId"`
 		Type      string `json:"type"`

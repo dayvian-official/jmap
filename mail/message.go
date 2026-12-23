@@ -360,7 +360,8 @@ func (p *Part) plain() string {
 }
 
 // Text returns what someone reads in the message, without markup. Use it to
-// fill a search index.
+// fill a search index. It never contains the character U+0000, which
+// PostgreSQL cannot store.
 func (m *Message) Text() string {
 	var out []string
 	for _, p := range m.TextBody {
@@ -368,7 +369,7 @@ func (m *Message) Text() string {
 			out = append(out, p.plain())
 		}
 	}
-	return strings.Join(out, "\n")
+	return strings.ReplaceAll(strings.Join(out, "\n"), "\x00", "")
 }
 
 // Summary returns what a list of messages shows.

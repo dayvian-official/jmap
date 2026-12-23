@@ -30,10 +30,10 @@ func login(r *http.Request) (jmap.User, error) {
 	return u, nil
 }
 
-func newServer(addr string) (*jmap.Server, *store) {
+func newServer(url string) (*jmap.Server, *store) {
 	s := newStore()
 	srv := &jmap.Server{
-		URL:          "http://" + addr,
+		URL:          url,
 		Authenticate: login,
 		Blobs:        blobStore{s},
 		Push:         &jmap.Push{Store: &subscriptions{}},
@@ -78,8 +78,12 @@ func push(srv *jmap.Server, account jmap.ID) {
 
 func main() {
 	addr := flag.String("addr", "localhost:8080", "where to listen")
+	url := flag.String("url", "", "the address that clients use, if a proxy such as nginx is in between")
 	flag.Parse()
-	srv, _ := newServer(*addr)
-	log.Printf("listening on http://%s/.well-known/jmap", *addr)
+	if *url == "" {
+		*url = "http://" + *addr
+	}
+	srv, _ := newServer(*url)
+	log.Printf("listening on %s, for clients at %s/.well-known/jmap", *addr, *url)
 	log.Fatal(http.ListenAndServe(*addr, srv))
 }

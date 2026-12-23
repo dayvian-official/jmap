@@ -179,6 +179,9 @@ func TestParseOddMessages(t *testing.T) {
 			t.Errorf("%s: got %q", name, m.Body.Name)
 		}
 	}
+	if got := parse("Content-Transfer-Encoding: quoted-printable\n\na=00b").Text(); got != "ab" {
+		t.Errorf("U+0000 is still there: %q", got)
+	}
 	if got := parse("Content-Transfer-Encoding: quoted-printable\n\na=20b=\nc=3D=zz=\r\n").Text(); got != "a bc==zz" {
 		t.Errorf("quoted-printable: %q", got)
 	}
