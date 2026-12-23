@@ -45,7 +45,7 @@ http.ListenAndServe("localhost:8080", srv)
 | `jmap.Querier` | `Query`, added with `jmap.RegisterQuery` | `Todo/query` |
 | `jmap.QueryChanger` | `QueryChanges`, optional | `Todo/queryChanges` |
 
-[examples/todo](examples/todo) is a complete server in two short files.
+[examples/todo](examples/todo) is a complete server in two short files, and [examples/postgres](examples/postgres) is the same one with PostgreSQL.
 
 - `jmap:"server"` marks a property that only the server sets, and `jmap:"immutable"` one that cannot change after creation.
 - Use `jmap.ID` for every property that refers to another object, and a pointer for one that may be null.
@@ -102,6 +102,15 @@ func TestStore(t *testing.T) {
 
 `jmaptest.Queries` does the same for search. Each check is named after the rule it covers, such as "a refused object leaves the others", which fails in PostgreSQL if a savepoint is missing.
 
+## PostgreSQL
+
+These four things are easy to get wrong. [examples/postgres/store.go](examples/postgres/store.go) shows all of them, and its tests fail without them.
+
+- **Lock the account when a write starts**, for example with `SELECT … FOR UPDATE` on a row with its state. Otherwise a later state can become visible before an earlier one, and clients miss a change.
+- **Read the objects and the state from one snapshot**, with `REPEATABLE READ`.
+- **Give each create, update and destroy a savepoint**, so that one refused object does not stop the others.
+- **Refuse the character `\u0000` in text.** JSON can contain it, but PostgreSQL cannot store it, and the error would stop the whole call.
+
 ## Development
 
 Needs Go 1.27.5 or later, because older versions have security problems in the packages used here.
@@ -109,6 +118,7 @@ Needs Go 1.27.5 or later, because older versions have security problems in the p
 ```sh
 go vet ./... && go test ./...
 go test -run '^$' -fuzz FuzzAPI -fuzztime 1m .
+(cd examples/postgres && JMAP_TEST_DATABASE_URL=postgres://… go test ./...)
 conformance/run.sh      # the public JMAP test suite, needs Node.js 22
 ```
 
