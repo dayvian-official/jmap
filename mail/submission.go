@@ -47,7 +47,9 @@ type Submission struct {
 	DSNBlobIDs     []jmap.ID                  `json:"dsnBlobIds" jmap:"server"`
 	MDNBlobIDs     []jmap.ID                  `json:"mdnBlobIds" jmap:"server"`
 
-	// Raw is the message to send, without Bcc. It is only set in Create.
+	// Raw is the message to send, without Bcc. It is only set in Create. A
+	// client may have uploaded it, so lines can be too long for SMTP or end in
+	// a single CR or LF. Correct that before you send it.
 	Raw []byte `json:"-"`
 }
 

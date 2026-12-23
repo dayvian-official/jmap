@@ -1,0 +1,13 @@
+# Changelog
+
+Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change the API.
+
+## Unreleased
+
+The first version.
+
+- `jmap`: RFC 8620, with reading, changing, searching, files, live events and push.
+- `mail`: RFC 8621, with folders, conversations, messages, search, sending and the vacation response.
+- `jmaptest`: checks for your own storage.
+
+[docs/standards.md](docs/standards.md) lists what is supported and what differs from the standards.

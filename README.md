@@ -8,9 +8,15 @@ You describe an object as a struct and implement a few storage methods. The libr
 
 ## Try it
 
+You need Go 1.27.5 or later. An older Go from 1.21 on downloads it by itself.
+
 ```sh
+git clone https://github.com/dayvian-official/jmap
+cd jmap
 go run ./examples/todo      # add -addr localhost:9000 if the port is taken
 ```
+
+Then in another terminal, in a POSIX shell such as Bash:
 
 ```sh
 curl -u demo:demo -H 'Content-Type: application/json' http://localhost:8080/jmap/api -d '{
@@ -21,7 +27,15 @@ curl -u demo:demo -H 'Content-Type: application/json' http://localhost:8080/jmap
   ]}'
 ```
 
+The answer contains the new item, in `"list":[{"done":false,"id":"t0","title":"Buy milk"}]`.
+
 ## Use it
+
+```sh
+go get github.com/dayvian-official/jmap
+```
+
+These are the parts that matter. The [example in the documentation](https://pkg.go.dev/github.com/dayvian-official/jmap#example-package) is a whole program in one file.
 
 ```go
 type Todo struct {
@@ -35,7 +49,7 @@ jmap.Register(srv, "https://example.com/jmap/todo", "Todo", todos)
 http.ListenAndServe("localhost:8080", srv)
 ```
 
-`todos` is your storage. Which methods does it need?
+`login` finds out who sent a request, and returns that person with the accounts they may open. `todos` is your storage. Which methods does it need?
 
 | Interface | Methods | Gives clients |
 |---|---|---|
@@ -45,7 +59,7 @@ http.ListenAndServe("localhost:8080", srv)
 | `jmap.Querier` | `Query`, added with `jmap.RegisterQuery` | `Todo/query` |
 | `jmap.QueryChanger` | `QueryChanges`, optional | `Todo/queryChanges` |
 
-[examples/todo](examples/todo) is a complete server in two short files, and [examples/postgres](examples/postgres) is the same one with PostgreSQL.
+[examples/todo](examples/todo) is a complete server in two short files, and [examples/postgres](examples/postgres) is the same one with PostgreSQL. That one is a Go module of its own, so run it from a clone with `cd examples/postgres && go run .`.
 
 - `jmap:"server"` marks a property that only the server sets, and `jmap:"immutable"` one that cannot change after creation.
 - Use `jmap.ID` for every property that refers to another object, and a pointer for one that may be null.
@@ -86,6 +100,13 @@ Set `Server.Blobs` to something with `Upload` and `Download`. The library limits
 
 **Push to an address.** Set `Server.Push` with a store for the subscriptions, and call `srv.Deliver` for each subscription when something changed. When that happens and how often you retry is up to you, so it fits your own job queue. The library only calls public addresses, checks that the client really receives messages, and encrypts them if the client gave keys.
 
+## Before you put it on the internet
+
+- Use your own `http.Server` with a `ReadHeaderTimeout` and an `IdleTimeout`. `http.ListenAndServe` has no timeouts. A `ReadTimeout` also limits how long an upload may take.
+- Use HTTPS, because clients send a password or token with every request.
+- Limit how often someone can try to sign in. The library does not.
+- Limit how much each user can store. `Server.Limits` is about single requests.
+
 ## Test your storage
 
 ```go
@@ -122,7 +143,7 @@ go test -run '^$' -fuzz FuzzAPI -fuzztime 1m .
 conformance/run.sh      # the public JMAP test suite, needs Node.js 22
 ```
 
-This repository will be public. Never add names, addresses, data or code from a product that uses it.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rules for changes, and [SECURITY.md](SECURITY.md) says how to report a security problem. [CHANGELOG.md](CHANGELOG.md) lists what changed.
 
 ## Licence
 

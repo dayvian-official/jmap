@@ -31,6 +31,7 @@ type Config struct {
 	// Threads returns conversations.
 	Threads jmap.Reader[Thread]
 
+	// Emails stores the messages.
 	Emails Emails
 
 	// Identities are the addresses that someone may send from. If it also
@@ -38,7 +39,9 @@ type Config struct {
 	// that this person may not use with [ErrForbiddenFrom].
 	//
 	// Without Identities and Submissions clients cannot send mail.
-	Identities  jmap.Reader[Identity]
+	Identities jmap.Reader[Identity]
+
+	// Submissions sends messages. It is needed if Identities is set.
 	Submissions Submissions
 
 	// Vacation is optional. It must return one [VacationResponse] with the ID
