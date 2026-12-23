@@ -76,6 +76,10 @@ type Changes struct {
 	New State
 	// More is set if there are changes after New.
 	More bool
+	// Only lists the properties that changed, if the store knows that it is
+	// no more than these. Clients see it for types that have
+	// "updatedProperties", such as Mailbox.
+	Only []string
 }
 
 // Reader loads objects of type T. It is all that a read-only type needs.
@@ -143,6 +147,10 @@ type Error struct {
 	Type        string   `json:"type"`
 	Description string   `json:"description,omitzero"`
 	Properties  []string `json:"properties,omitzero"`
+
+	// Extra has the members that some types of error need, such as
+	// "existingId" for "alreadyExists".
+	Extra map[string]any `json:",embed"`
 }
 
 func (e *Error) Error() string {
@@ -166,6 +174,7 @@ var (
 	ErrTooLarge               = &Error{Type: "tooLarge"}
 	ErrCannotCalculateChanges = &Error{Type: "cannotCalculateChanges"}
 	ErrUnavailable            = &Error{Type: "serverUnavailable"}
+	ErrAlreadyExists          = &Error{Type: "alreadyExists"}
 	// ErrRequestTooLarge refuses a Get of all objects because there are too many.
 	ErrRequestTooLarge = &Error{Type: "requestTooLarge"}
 )

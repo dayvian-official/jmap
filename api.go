@@ -12,20 +12,11 @@ import (
 	"strings"
 )
 
-type arguments map[string]jsontext.Value
+type arguments = map[string]jsontext.Value
 
 type method struct {
 	capability string
-	run        func(ctx context.Context, c *call) (any, error)
-}
-
-// call is one method call while it runs.
-type call struct {
-	server  *Server
-	user    User
-	args    arguments
-	created map[ID]ID // creation IDs of the whole request
-	report  func(error)
+	run        Handler
 }
 
 type invocation struct {
@@ -109,13 +100,25 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
 		if ctx.Err() != nil {
 			return // the client is gone
 		}
-		out, err := s.run(ctx, r, u, in, using, created, &refs)
-		res := invocation{in.name, out, in.id}
-		if err != nil {
-			res = invocation{"error", s.clientError(r, in.name, err), in.id}
+		m, ok := s.methods[in.name]
+		if !ok || !using[m.capability] {
+			m.run = unknownMethod
 		}
-		refs.add(res)
-		responses = append(responses, res)
+		queue := []followUp{{in.name, in.args}}
+		for i := 0; i < len(queue); i++ {
+			if i > 0 {
+				m = s.methods[queue[i].name]
+			}
+			out, then, err := s.run(ctx, r, u, m, queue[i], created, &refs)
+			res := invocation{queue[i].name, out, in.id}
+			if err != nil {
+				res = invocation{"error", s.clientError(r, queue[i].name, err), in.id}
+			} else if i == 0 {
+				queue = append(queue, then...)
+			}
+			refs.add(res)
+			responses = append(responses, res)
+		}
 	}
 	answer := struct {
 		MethodResponses []invocation `json:"methodResponses"`
@@ -156,32 +159,31 @@ func (s *Server) enter(what, name string, limit int) (leave func()) {
 	}
 }
 
-func (s *Server) run(ctx context.Context, r *http.Request, u User, in invocation, using map[string]bool, created map[ID]ID, refs *references) (out jsontext.Value, err error) {
+func unknownMethod(context.Context, *Call) (any, error) { return nil, &Error{Type: "unknownMethod"} }
+
+func (s *Server) run(ctx context.Context, r *http.Request, u User, m method, in followUp, created map[ID]ID, refs *references) (out jsontext.Value, then []followUp, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if p == http.ErrAbortHandler {
 				panic(p)
 			}
-			out, err = nil, fmt.Errorf("panic: %v", p)
+			out, then, err = nil, nil, fmt.Errorf("panic: %v", p)
 		}
 	}()
-	m, ok := s.methods[in.name]
-	if !ok || !using[m.capability] {
-		return nil, &Error{Type: "unknownMethod"}
-	}
 	var args arguments
 	if err := json.Unmarshal(in.args, &args); err != nil {
-		return nil, badArguments("")
+		return nil, nil, badArguments("")
 	}
 	if err := refs.resolve(args); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	res, err := m.run(ctx, &call{s, u, args, created, func(err error) { s.report(r, in.name, err) }})
+	c := &Call{Args: args, server: s, user: u, capability: m.capability, created: created, report: func(err error) { s.report(r, in.name, err) }}
+	res, err := m.run(ctx, c)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	b, err := json.Marshal(res, json.Deterministic(true))
-	return b, err
+	return b, c.then, err
 }
 
 // clientError hides everything that is not an *Error.
@@ -199,8 +201,8 @@ func (s *Server) clientError(r *http.Request, method string, err error) jsontext
 }
 
 // decode reads the arguments into a struct and refuses unknown ones.
-func (c *call) decode(v any) error {
-	b, err := json.Marshal(c.args)
+func (c *Call) decode(v any) error {
+	b, err := json.Marshal(c.Args)
 	if err != nil {
 		return err
 	}
@@ -213,7 +215,7 @@ func (c *call) decode(v any) error {
 	return nil
 }
 
-func (c *call) account(id *ID, capability string) (Account, error) {
+func (c *Call) account(id *ID, capability string) (Account, error) {
 	if id == nil {
 		return Account{}, badArguments("accountId is required")
 	}
@@ -228,7 +230,7 @@ func (c *call) account(id *ID, capability string) (Account, error) {
 	return Account{}, &Error{Type: "accountNotFound"}
 }
 
-func echo(_ context.Context, c *call) (any, error) { return c.args, nil }
+func echo(_ context.Context, c *Call) (any, error) { return c.Args, nil }
 
 // references resolves arguments that point into earlier responses (RFC 8620,
 // section 3.7). The budget limits the work, because references can multiply.

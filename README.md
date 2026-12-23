@@ -2,9 +2,9 @@
 
 Add [JMAP](https://jmap.io) to a Go server that already has its own storage.
 
-You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. It only needs the Go standard library.
+You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages. It needs the Go standard library, and the package `mail` also needs `golang.org/x/text` for character sets.
 
-**Status:** early development. The core works, with search, files and push. Mail is missing, and the API can still change. [docs/standards.md](docs/standards.md) lists exactly what is supported.
+**Status:** early development. The core and mail work, but no real product uses them yet, nobody outside the project has reviewed the security, and the API can still change. The public JMAP test suite passes except for one test. [docs/standards.md](docs/standards.md) lists exactly what is supported.
 
 ## Try it
 
@@ -53,6 +53,29 @@ http.ListenAndServe("localhost:8080", srv)
 - `jmap.UserFrom(ctx)` gives the signed-in person in every storage call.
 - Return `jmap.Invalid`, `jmap.ErrForbidden` or another `*jmap.Error` to refuse something. All other errors go to `Server.OnError`, and the client only sees `serverFail`.
 
+## Mail
+
+The package [mail](mail) adds everything from RFC 8621: folders, conversations, messages, drafts, search and sending.
+
+```go
+srv := &jmap.Server{URL: url, Authenticate: login, Blobs: blobs}
+mail.Register(srv, mail.Config{
+	Mailboxes: mailboxes, Threads: threads, Emails: emails,
+	Identities: identities, Submissions: submissions, // optional, for sending
+})
+```
+
+- Your storage keeps the raw message in `Blobs`, and facts such as folders and keywords in a `mail.Email`. The library does the rest: header fields, parts, attachments, character sets, previews and new messages.
+- When mail arrives, call `mail.Parse`. Store its `Summary()`, so that a list loads fast, and use its `Text()` for your search index.
+- Before sending, the library checks that the identity allows the addresses, that the recipients are valid, and removes Bcc. Your `Submissions` puts the result in a queue.
+- HTML in a message comes from strangers. The library does not clean it, so a client must do that before showing it.
+
+Try it with `go run ./examples/mail`, and sign in as `alice@example.com` with the password `demo`. That server keeps everything in memory and only delivers to its own two users.
+
+## Your own methods
+
+`Server.Handle` adds a method, `Server.Wrap` changes an existing one, and `Server.Describe` sets what clients read about a capability. The package `mail` is built on these public functions too.
+
 ## Files
 
 Set `Server.Blobs` to something with `Upload` and `Download`. The library limits the size, and sends every download as an attachment that a browser does not run.
@@ -86,6 +109,7 @@ Needs Go 1.27.5 or later, because older versions have security problems in the p
 ```sh
 go vet ./... && go test ./...
 go test -run '^$' -fuzz FuzzAPI -fuzztime 1m .
+conformance/run.sh      # the public JMAP test suite, needs Node.js 22
 ```
 
 This repository will be public. Never add names, addresses, data or code from a product that uses it.
