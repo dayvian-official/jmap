@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dayvian-official/jmap"
@@ -75,7 +77,7 @@ func TestHeaderProperties(t *testing.T) {
 	headers := []Header{{"X-A", " 1"}, {"x-a", " 2"}}
 	for name, want := range map[string]string{"header:X-A": `" 2"`, "header:X-A:all": `[" 1"," 2"]`, "header:X-B": `null`, "header:X-B:asText:all": `[]`} {
 		f, _ := parseField(name)
-		if got := asJSON(t, f.value(headers)); got != want {
+		if got := asJSON(t, f.value(headers, anything)); got != want {
 			t.Errorf("%s: got %s, want %s", name, got, want)
 		}
 	}
@@ -247,7 +249,7 @@ func TestWordsAndHighlight(t *testing.T) {
 	if got := Words(`one "two three" 'four' don't "a\"b" "open`); !reflect.DeepEqual(got, []string{"one", "two three", "four", "don't", `a"b`, `"open`}) {
 		t.Errorf("%q", got)
 	}
-	find := [][]rune{[]rune("foo"), []rune("&")}
+	find := []string{"foo", "&"}
 	if got := highlight("The <Foo>sball & more", find, 0); got != "The &lt;<mark>Foo</mark>&gt;sball <mark>&amp;</mark> more" {
 		t.Errorf("%v", got)
 	}
@@ -297,8 +299,8 @@ func TestBuild(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
 		{*s.Subject, name}, {*s.From[0].Name, `Zoë "Z" Q`}, {*s.To[0].Name, "Doe, J."}, {s.To[1].Email, "half"}, {*s.Cc[0].Name, "=?utf-8?q?x?="}, {s.Cc[0].Email, `"a, b"@example.com`},
 		{asJSON(t, s.SentAt), `"2026-12-23T09:30:00+01:00"`}, {strings.Join(s.References, " "), "a@x b@y"},
-		{asJSON(t, field{"X-Raw", formRaw, false}.value(m.Headers)), `" one\r\n two"`}, {asJSON(t, field{"X-Many", formText, true}.value(m.Headers)), `["1","2"]`},
-		{asJSON(t, field{"X-Group", formGroups, false}.value(m.Headers)), `[{"name":"Us","addresses":[{"name":null,"email":"a@x"}]}]`},
+		{asJSON(t, field{"X-Raw", formRaw, false}.value(m.Headers, anything)), `" one\r\n two"`}, {asJSON(t, field{"X-Many", formText, true}.value(m.Headers, anything)), `["1","2"]`},
+		{asJSON(t, field{"X-Group", formGroups, false}.value(m.Headers, anything)), `[{"name":"Us","addresses":[{"name":null,"email":"a@x"}]}]`},
 		{m.Text(), "Hé\nthere\n.\n"}, {string(m.HTMLBody[0].Content()), `<img src="cid:c1">`},
 		{m.Attachments[1].Name, "résumé.pdf"}, {string(m.Attachments[2].Content()), "Subject: in\r\n\r\nside"}, {string(m.Attachments[0].Content()), "\x89PNG\x00"},
 		{m.Body.Type + " " + m.Body.SubParts[0].Type + " " + m.Body.SubParts[0].SubParts[1].Type, "multipart/mixed multipart/alternative multipart/related"},
@@ -448,7 +450,7 @@ func FuzzParse(f *testing.F) {
 		}
 		v := view{FetchAll: true, MaxValue: 10, Properties: slices.Concat(summaryProperties, bodyProperties, []string{"headers", "bodyStructure", "header:From:asGroupedAddresses:all", "header:X:asURLs"}),
 			BodyProperties: append([]string{"headers", "subParts"}, partProperties...)}
-		if err := v.check(nil); err != nil {
+		if err := v.check(nil, 1<<40); err != nil {
 			t.Fatal(err)
 		}
 		out, err := v.show("b", m, s)
@@ -458,7 +460,7 @@ func FuzzParse(f *testing.F) {
 		if _, err := json.Marshal(out); err != nil {
 			t.Fatal(err)
 		}
-		highlight(m.Text(), [][]rune{[]rune("a")}, maxSnippet)
+		highlight(m.Text(), []string{"a"}, maxSnippet)
 		withoutFields(raw, "bcc")
 	})
 }
@@ -493,4 +495,84 @@ func FuzzBuild(f *testing.F) {
 			t.Fatalf("%q became %q", subject, got)
 		}
 	})
+}
+
+func anything(int) bool { return true }
+
+// TestCostOfHostileMail has input that was once slow or large. The time limits
+// are far above what is normal.
+func TestCostOfHostileMail(t *testing.T) {
+	quick := func(what string, fn func()) {
+		t.Helper()
+		start := time.Now()
+		if fn(); time.Since(start) > 5*time.Second {
+			t.Errorf("%s took %v", what, time.Since(start))
+		}
+	}
+	for _, s := range []string{"re:", "[a]", "re[", "re:[", "(fwd)", "fwd: [x] "} {
+		quick("the subject "+s, func() { BaseSubject(strings.Repeat(s, 2_000_000/len(s)) + "x") })
+	}
+	var words []string
+	for i := range maxTerms {
+		words = append(words, strings.Repeat("a", 4000+i)+"b")
+	}
+	quick("long words", func() { highlight(strings.Repeat("a", maxSearched), words, maxSnippet) })
+	quick("many matches", func() { highlight(strings.Repeat("a", maxSearched), append(words, "a"), 0) })
+
+	m, err := Parse([]byte("Subject: x\r\nTo: " + strings.Repeat("a,", 900_000) + "\r\nReferences: " + strings.Repeat("<a>", 60_000) + "\r\n\r\nhi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := m.Summary(); len(s.To) != maxList || len(s.References) != maxList {
+		t.Errorf("%d addresses and %d references", len(s.To), len(s.References))
+	}
+	if g := parseGroups(strings.Repeat("a:;", 50_000)); len(g) != maxList {
+		t.Errorf("%d groups", len(g))
+	}
+	m, err = Parse([]byte("Subject: x\n" + strings.Repeat("ab:\n", 1<<20) + "\nthe text"))
+	if err != nil || len(m.Headers) > 50_000 || !m.irregular || m.Text() != "the text" {
+		t.Errorf("%d fields, %v", len(m.Headers), err)
+	}
+}
+
+// Without this, all of the answer would be in memory before it is refused.
+func TestStopsEarly(t *testing.T) {
+	m, err := Parse([]byte("Content-Type: multipart/mixed; boundary=b\r\n\r\n" + strings.Repeat("--b\r\n\r\n\r\n", 1900) + "--b--\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for i := range maxProperties {
+		names = append(names, fmt.Sprintf("header:x%d", i))
+	}
+	if n := testing.AllocsPerRun(1, func() {
+		v := view{Properties: []string{"bodyStructure", "attachments", "textBody"}, BodyProperties: names}
+		if err := v.check(nil, 10_000); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := v.show("b", m, nil); err != jmap.ErrRequestTooLarge {
+			t.Error(err)
+		}
+	}); n > 5_000 {
+		t.Errorf("%v allocations", n)
+	}
+}
+
+// Other software may read a second From where we no longer see fields.
+func TestIrregularHeaders(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"From: a@x\r\n\r\nhi": false,
+		"From: a@x\r\n":       false,
+		"From: a@x\r\nnot a field\r\nFrom: b@y\r\n\r\nhi":                                true,
+		"From a@x\nFrom: a@x\n\nhi":                                                      true,
+		"From: a@x\r\nX: " + strings.Repeat("y", maxHeaders) + "\r\nFrom: b@y\r\n\r\nhi": true,
+	} {
+		m, err := Parse([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.irregular != want {
+			t.Errorf("%.60q: %v", raw, m.irregular)
+		}
+	}
 }

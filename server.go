@@ -74,6 +74,10 @@ type Limits struct {
 	SizeUpload         int // bytes in one file, default 50,000,000
 	ConcurrentUploads  int // uploads at the same time per user, default 4
 	ConcurrentEvents   int // open event connections per user, default 10
+
+	// Clients cannot read these two.
+	SizeResponse        int // bytes in all answers to one request, default 100,000,000
+	ConcurrentDownloads int // downloads at the same time per user, default 10
 }
 
 func (s *Server) start() {
@@ -92,14 +96,16 @@ func (s *Server) start() {
 		}
 		l := s.Limits
 		s.limits = Limits{
-			SizeRequest:        def(l.SizeRequest, 10_000_000),
-			ConcurrentRequests: def(l.ConcurrentRequests, 4),
-			CallsInRequest:     def(l.CallsInRequest, 16),
-			ObjectsInGet:       def(l.ObjectsInGet, 500),
-			ObjectsInSet:       def(l.ObjectsInSet, 500),
-			SizeUpload:         def(l.SizeUpload, 50_000_000),
-			ConcurrentUploads:  def(l.ConcurrentUploads, 4),
-			ConcurrentEvents:   def(l.ConcurrentEvents, 10),
+			SizeRequest:         def(l.SizeRequest, 10_000_000),
+			ConcurrentRequests:  def(l.ConcurrentRequests, 4),
+			CallsInRequest:      def(l.CallsInRequest, 16),
+			ObjectsInGet:        def(l.ObjectsInGet, 500),
+			ObjectsInSet:        def(l.ObjectsInSet, 500),
+			SizeUpload:          def(l.SizeUpload, 50_000_000),
+			ConcurrentUploads:   def(l.ConcurrentUploads, 4),
+			ConcurrentEvents:    def(l.ConcurrentEvents, 10),
+			SizeResponse:        def(l.SizeResponse, 100_000_000),
+			ConcurrentDownloads: def(l.ConcurrentDownloads, 10),
 		}
 		s.init()
 		s.active = map[string]int{}
@@ -113,7 +119,8 @@ func (s *Server) start() {
 		if s.Blobs != nil {
 			s.route("POST /jmap/upload/{account}", s.serveUpload)
 			s.route("GET /jmap/download/{account}/{blob}/{name...}", s.serveDownload)
-			s.methods["Blob/copy"] = method{CoreCapability, copyBlobs}
+		} else {
+			delete(s.methods, "Blob/copy")
 		}
 		if s.Push != nil {
 			s.Push.start(s)
@@ -127,7 +134,7 @@ func (s *Server) init() {
 		return
 	}
 	s.caps = map[string]capability{CoreCapability: {}}
-	s.methods = map[string]method{"Core/echo": {CoreCapability, echo}}
+	s.methods = map[string]method{"Core/echo": {CoreCapability, echo}, "Blob/copy": {CoreCapability, copyBlobs}}
 }
 
 // ServeHTTP implements [http.Handler].
@@ -222,6 +229,14 @@ func (s *Server) session(u User) session {
 		core.MaxSizeUpload, core.MaxConcurrentUpload = s.limits.SizeUpload, s.limits.ConcurrentUploads
 	}
 	out.Capabilities[CoreCapability] = core
+	able := map[string]int{} // the number of accounts with a capability
+	for _, a := range u.Accounts {
+		for c := range s.caps {
+			if a.supports(c) {
+				able[c]++
+			}
+		}
+	}
 	for _, a := range u.Accounts {
 		caps := map[string]any{}
 		for c, info := range s.caps {
@@ -229,7 +244,7 @@ func (s *Server) session(u User) session {
 				continue
 			}
 			caps[c] = info.of(a)
-			if _, ok := out.PrimaryAccounts[c]; !ok && a.Personal {
+			if _, ok := out.PrimaryAccounts[c]; !ok && (a.Personal || able[c] == 1) {
 				out.PrimaryAccounts[c] = a.ID
 			}
 		}

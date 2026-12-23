@@ -59,7 +59,7 @@ type Limits struct {
 	MailboxName       int   // bytes, default 255, at least 100
 	KeywordsPerEmail  int   // default 100
 	Attachments       int64 // bytes per message before encoding, default 25,000,000
-	Message           int64 // bytes per message, default 50,000,000
+	Message           int64 // bytes per message, default 50,000,000. One call reads at most about twice this
 	Recipients        int   // per message that is sent, default 100
 	DelayedSend       int   // seconds that Submissions can hold a message, default 0
 
@@ -170,6 +170,7 @@ func Register(s *jmap.Server, c Config) {
 	}
 	s.Blobs = blobs{s.Blobs, l.Message}
 	m := &server{Config: c, blobs: s.Blobs}
+	s.Wrap("Blob/copy", s.Blobs.(blobs).reading)
 
 	m.registerMailboxes(s)
 	jmap.Register(s, Capability, "Thread", c.Threads)

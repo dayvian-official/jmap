@@ -119,10 +119,13 @@ func validFieldName(s string) bool {
 }
 
 // value returns what a client sees for this field.
-func (f field) value(headers []Header) any {
+func (f field) value(headers []Header, spend func(int) bool) any {
 	all := []any{}
 	for _, h := range headers {
 		if strings.EqualFold(h.Name, f.name) {
+			if !spend(len(h.Value) + overhead) {
+				return nil
+			}
 			all = append(all, parseForm(h.Value, f.form))
 		}
 	}
@@ -389,12 +392,20 @@ func (w words) address() string {
 	return clean(b.String())
 }
 
+// overhead is what one value takes in memory besides its text, about.
+const overhead = 64
+
+// maxList is the most addresses or message IDs that are read from one field.
+const maxList = 10_000
+
 func parseGroups(raw string) []AddressGroup {
 	p := scanner{s: unfold(raw)}
 	groups := []AddressGroup{}
 	loose := false // the last group is for addresses without one
 	inGroup := false
+	count := 0
 	add := func(a Address) {
+		count++
 		if !inGroup && !loose {
 			groups = append(groups, AddressGroup{Addresses: []Address{}})
 			loose = true
@@ -415,7 +426,7 @@ func parseGroups(raw string) []AddressGroup {
 		}
 		w, comment, done = words{}, "", false
 	}
-	for p.i < len(p.s) {
+	for p.i < len(p.s) && count < maxList {
 		switch c := p.s[p.i]; c {
 		case ' ', '\t':
 			w.space = true
@@ -452,6 +463,7 @@ func parseGroups(raw string) []AddressGroup {
 				continue
 			}
 			groups = append(groups, AddressGroup{w.name(), []Address{}})
+			count++
 			inGroup, loose = true, false
 			w, comment = words{}, ""
 		case '[':
@@ -469,7 +481,9 @@ func parseGroups(raw string) []AddressGroup {
 			w.add(p.s[from:p.i], p.s[from:p.i], false)
 		}
 	}
-	finish()
+	if count < maxList {
+		finish()
+	}
 	return groups
 }
 
@@ -485,7 +499,7 @@ func parseAddresses(raw string) []Address {
 func parseAngles(raw string) []string {
 	p := scanner{s: unfold(raw)}
 	var out []string
-	for p.i < len(p.s) {
+	for p.i < len(p.s) && len(out) < maxList {
 		switch p.s[p.i] {
 		case '(':
 			p.comment()
@@ -647,9 +661,9 @@ func BaseSubject(subject string) string {
 			s = strings.TrimSpace(s[:len(s)-5])
 		}
 		rest := s
-		for { // "[list] [other] Re[2]:"
-			tag, after, ok := strings.Cut(rest, "]")
-			if !ok || !strings.HasPrefix(tag, "[") || strings.TrimSpace(after) == "" {
+		for strings.HasPrefix(rest, "[") { // "[list] [other] Re[2]:"
+			_, after, ok := strings.Cut(rest, "]")
+			if !ok || strings.TrimSpace(after) == "" {
 				break
 			}
 			rest = strings.TrimSpace(after)

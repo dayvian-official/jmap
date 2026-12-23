@@ -281,10 +281,14 @@ func (m *server) envelope(msg *Message, who Identity, e *Envelope) (*Envelope, e
 		}
 		return list, fields
 	}
+	if msg.irregular {
+		// Someone else could see another sender than the one we check.
+		return nil, &jmap.Error{Type: "invalidEmail", Description: "The header has too many fields, or a line that is not a field."}
+	}
 	from, n := people("From")
 	sender, senders := people("Sender")
 	var invalid []string
-	if n != 1 || len(from) == 0 || slices.ContainsFunc(from, func(a Address) bool { return !validAddress(a.Email) }) {
+	if n != 1 || len(from) == 0 || len(from) >= maxList || slices.ContainsFunc(from, func(a Address) bool { return !validAddress(a.Email) }) {
 		invalid = append(invalid, "from")
 	}
 	if senders > 1 || senders == 1 && (len(sender) != 1 || !validAddress(sender[0].Email)) || senders == 0 && len(from) > 1 {

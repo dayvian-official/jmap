@@ -22,6 +22,9 @@ type Message struct {
 	TextBody    []*Part // what to show to someone who prefers plain text
 	HTMLBody    []*Part // what to show to someone who prefers HTML
 	Attachments []*Part
+
+	// irregular says that other software may read other fields than Headers.
+	irregular bool
 }
 
 // Part is one part of a message.
@@ -65,18 +68,20 @@ var ErrNotMessage = errors.New("mail: not a message")
 const (
 	maxPartDepth = 30
 	maxParts     = 2000
+	maxHeaders   = 2 << 20 // bytes in the fields of all parts together
 )
 
 // Parse reads a message. It accepts messages that break the rules, and returns
 // [ErrNotMessage] only if there is no header at all. The result refers to raw,
-// so do not change that.
+// so do not change that. A message has at most 2 MB of header fields, and what
+// comes after that is left out. It has at most 10,000 addresses in one field.
 func Parse(raw []byte) (*Message, error) {
-	headers, body := splitHeaders(raw)
+	p := parser{left: maxHeaders}
+	headers, body := p.fields(raw)
 	if len(headers) == 0 {
 		return nil, ErrNotMessage
 	}
-	p := parser{}
-	m := &Message{Headers: headers}
+	m := &Message{Headers: headers, irregular: p.irregular}
 	m.Body = p.part(headers, body, "text/plain", 1)
 	text, htm := []*Part{}, []*Part{}
 	flatten([]*Part{m.Body}, "mixed", false, &htm, &text, &m.Attachments)
@@ -84,13 +89,18 @@ func Parse(raw []byte) (*Message, error) {
 	return m, nil
 }
 
-// splitHeaders returns the fields at the start of b and what follows them.
-func splitHeaders(b []byte) ([]Header, []byte) {
+// fields returns the header fields at the start of b and what follows them.
+func (p *parser) fields(b []byte) ([]Header, []byte) {
 	var headers []Header
 	start, colon := -1, 0 // of the current field in b
 	pos := 0
 	finish := func() {
-		if start >= 0 {
+		if start < 0 {
+			return
+		}
+		if p.left -= pos - start + overhead; p.left < 0 {
+			p.irregular = true
+		} else {
 			value := bytes.TrimSuffix(bytes.TrimSuffix(b[colon+1:pos], []byte("\n")), []byte("\r"))
 			headers = append(headers, Header{string(bytes.TrimRight(b[start:colon], " \t")), validUTF8(value)})
 		}
@@ -115,6 +125,7 @@ func splitHeaders(b []byte) ([]Header, []byte) {
 				start, colon = pos, pos+n
 				break
 			}
+			p.irregular = true
 			if pos == 0 && bytes.HasPrefix(line, []byte("From ")) {
 				break // the first line of a message in an mbox file
 			}
@@ -128,6 +139,8 @@ func splitHeaders(b []byte) ([]Header, []byte) {
 
 type parser struct {
 	leaves, total int
+	left          int // of maxHeaders
+	irregular     bool
 }
 
 func (p *parser) part(headers []Header, body []byte, fallback string, depth int) *Part {
@@ -171,7 +184,7 @@ func (p *parser) part(headers []Header, body []byte, fallback string, depth int)
 				fallback = "message/rfc822"
 			}
 			for _, piece := range pieces {
-				h, b := splitHeaders(piece)
+				h, b := p.fields(piece)
 				part.SubParts = append(part.SubParts, p.part(h, b, fallback, depth+1))
 			}
 			return part

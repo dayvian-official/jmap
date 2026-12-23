@@ -103,6 +103,9 @@ func (m *server) registerMailboxes(s *jmap.Server) {
 	})
 }
 
+// maxTree is how deep a tree is sorted.
+const maxTree = 100
+
 type tree struct{ sort, filter bool }
 
 type mailboxes struct {
@@ -231,22 +234,24 @@ func (s mailboxes) list(ctx context.Context, account jmap.ID, f *jmap.Filter[mai
 			return nil, "", wrong
 		}
 	}
-	// path returns a folder and all folders around it, the outer one first.
-	path := func(id jmap.ID) []Mailbox {
-		var out []Mailbox
-		for len(out) <= len(all) {
-			b, ok := byID[id]
-			if !ok {
+	// path returns a folder and the folders around it, the outer one first, and
+	// whether all of them match. It keeps the outer ones if there are too many.
+	path := func(id jmap.ID) (out []jmap.ID, ok bool) {
+		ok = true
+		for range all {
+			b, found := byID[id]
+			if !found {
 				break
 			}
-			out = append(out, b)
+			out = append(out, id)
+			ok = ok && match[id]
 			if b.ParentID == nil {
 				break
 			}
 			id = *b.ParentID
 		}
 		slices.Reverse(out)
-		return out
+		return slices.Clone(out[:min(len(out), maxTree)]), ok
 	}
 	compare := func(a, b Mailbox) int {
 		for _, by := range sort {
@@ -267,16 +272,13 @@ func (s mailboxes) list(ctx context.Context, account jmap.ID, f *jmap.Filter[mai
 		return cmp.Compare(a.ID, b.ID)
 	}
 	var found []Mailbox
-	paths := map[jmap.ID][]Mailbox{}
+	paths := map[jmap.ID][]jmap.ID{}
 	for _, b := range all {
-		if t.sort || t.filter {
-			paths[b.ID] = path(b.ID)
-		}
 		ok := match[b.ID]
-		if t.filter {
-			for _, p := range paths[b.ID] {
-				ok = ok && match[p.ID]
-			}
+		if t.sort || t.filter {
+			around, visible := path(b.ID)
+			paths[b.ID] = around
+			ok = ok && (visible || !t.filter)
 		}
 		if ok {
 			found = append(found, b)
@@ -288,11 +290,14 @@ func (s mailboxes) list(ctx context.Context, account jmap.ID, f *jmap.Filter[mai
 		}
 		x, y := paths[a.ID], paths[b.ID]
 		for i := range min(len(x), len(y)) {
-			if x[i].ID != y[i].ID {
-				return compare(x[i], y[i])
+			if x[i] != y[i] {
+				return compare(byID[x[i]], byID[y[i]])
 			}
 		}
-		return cmp.Compare(len(x), len(y))
+		if c := cmp.Compare(len(x), len(y)); c != 0 {
+			return c
+		}
+		return compare(a, b)
 	})
 	ids := make([]jmap.ID, len(found))
 	for i, b := range found {
