@@ -2,6 +2,15 @@
 
 The [public JMAP test suite](https://github.com/jmapio/jmap-test-suite) runs on every change, against [examples/mail](../examples/mail). Of its 309 tests 308 pass. The other one, `binary/blob-copy-not-found`, expects the error `blobNotFound` from `Blob/copy`, but RFC 8620 section 6.3 says `notFound`. Run it yourself with `conformance/run.sh`.
 
+Two existing mail apps were tried by hand with examples/mail on 23 December 2026:
+
+| App | What worked | What did not |
+|---|---|---|
+| [aerc](https://aerc-mail.org) 0.22.1 | Reading, attachments, new mail without refreshing, replying, drafts, filtering, flags, moving to the trash, archiving | Deleting from the trash, because aerc asks to move the message to the trash again |
+| [meli](https://meli-email.org) 0.9.0 | Reading, new mail without refreshing, searching, flags, creating a folder, moving, replying | Marking its copy in Sent as read, because meli uses the wrong ID. It also reports that contacts are missing |
+
+Both apps found a problem that the suite did not: aerc only accepts the code 200 after an upload, and meli sends an `undoStatus`.
+
 The suite does not cover everything, and it tests the library together with the storage of the example. Your own storage needs its own tests.
 
 ## RFC 8620 · core
@@ -53,6 +62,7 @@ The suite does not cover everything, and it tests the library together with the 
 
 - The addresses in From and Sender must belong to the identity that a client sends with, or else sending is refused. So redirecting a message from someone else does not work yet.
 - An empty return address in the envelope is refused.
+- A new submission may contain the `undoStatus` "pending" or "final", although only the server sets it. Some clients send it. The value is ignored.
 - `bodyStructure` always has `subParts`, also if `bodyProperties` leaves it out, because a tree without them shows nothing.
 - One call can handle messages of twice the maximum size together. More gives `tooLarge` or `requestTooLarge`.
 - Attached messages can be opened up to eight levels deep.

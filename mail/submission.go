@@ -209,9 +209,12 @@ func (s submissions) Update(ctx context.Context, account, id jmap.ID, change fun
 
 func (s submissions) Create(ctx context.Context, account jmap.ID, v *Submission) error {
 	var bad []string
-	if v.UndoStatus != "" {
+	// Only the server may set this, but meli always sends "final". Refusing
+	// that would leave a message unsent that someone believes was sent.
+	if v.UndoStatus != "" && v.UndoStatus != UndoPending && v.UndoStatus != UndoFinal {
 		bad = append(bad, "undoStatus")
 	}
+	v.UndoStatus = ""
 	emails, _, err := s.m.Emails.Get(ctx, account, valid(v.EmailID), []string{"blobId", "id", "threadId"})
 	if err != nil {
 		return err

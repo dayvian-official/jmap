@@ -22,7 +22,7 @@ type client struct {
 }
 
 func start(t *testing.T) (alice, bob client) {
-	srv, _ := newServer("localhost:8080")
+	srv, _ := newServer("http://localhost:8080")
 	return client{t, srv, "alice@example.com"}, client{t, srv, "bob@example.com"}
 }
 
@@ -79,7 +79,7 @@ func (c client) upload(account, content string) string {
 	var out struct {
 		BlobID string `json:"blobId"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 201 {
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 {
 		c.t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	return out.BlobID
@@ -273,6 +273,12 @@ func TestSending(t *testing.T) {
 	}
 	has(t, got[1], `["Email/set"`, `"destroyed":["e`)
 	alice.expect(`["Identity/set", {"accountId": "alice", "create": {"a": {"email": "bob@example.com"}, "b": {"email": "x\r\ny@z"}}, "destroy": ["i0"]}, "0"]`, `"a":{"type":"forbiddenFrom"}`, `"b":{"properties":["email"]`, `"i0":{"type":"forbidden"}`)
+
+	// A client may guess the undoStatus, but it cannot start with "canceled".
+	email := alice.add("alice", "m2", "Date: Wed, 23 Dec 2026 12:00:00 +0000\r\nFrom: alice@example.com\r\nTo: bob@example.com\r\n\r\nhi")
+	for status, want := range map[string]string{"final": `"created":{"s":{`, "pending": `"undoStatus":"final"`, "canceled": `"properties":["undoStatus"]`} {
+		alice.expect(`["EmailSubmission/set", {"accountId": "alice", "create": {"s": {"identityId": "i0", "emailId": "`+email+`", "undoStatus": "`+status+`"}}}, "0"]`, want)
+	}
 }
 
 func TestCopy(t *testing.T) {
@@ -351,7 +357,7 @@ func TestSnippetsAndVacation(t *testing.T) {
 }
 
 func TestSignIn(t *testing.T) {
-	srv, _ := newServer("localhost:8080")
+	srv, _ := newServer("http://localhost:8080")
 	w := httptest.NewRecorder()
 	srv.ServeHTTP(w, httptest.NewRequest("GET", "/.well-known/jmap", nil))
 	if w.Code != http.StatusUnauthorized {

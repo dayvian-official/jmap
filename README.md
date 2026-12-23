@@ -4,7 +4,7 @@ Add [JMAP](https://jmap.io) to a Go server that already has its own storage.
 
 You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages. It needs the Go standard library, and the package `mail` also needs `golang.org/x/text` for character sets.
 
-**Status:** early development. The core and mail work, but no real product uses them yet, nobody outside the project has reviewed the security, and the API can still change. The public JMAP test suite passes except for one test. [docs/standards.md](docs/standards.md) lists exactly what is supported.
+**Status:** early development. The core and mail work, but no real product uses them yet, nobody outside the project has reviewed the security, and the API can still change. The public JMAP test suite passes except for one test, and the mail apps aerc and meli work with it. [docs/standards.md](docs/standards.md) lists exactly what is supported.
 
 ## Try it
 
