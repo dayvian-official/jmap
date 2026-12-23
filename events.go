@@ -116,10 +116,9 @@ func (s *Server) states(ctx context.Context, u User, want map[string]bool) (stat
 }
 
 const (
-	minPing      = 5
-	maxPing      = 300
-	signInAgain  = 5 * time.Minute
-	eventTimeout = 30 * time.Second
+	minPing     = 5
+	maxPing     = 300
+	signInAgain = 5 * time.Minute
 )
 
 // serveEvents keeps a connection open (RFC 8620, section 7.3).
@@ -175,15 +174,23 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, u User) {
 		if id != "" {
 			id = "id: " + id + "\n"
 		}
-		_ = control.SetWriteDeadline(time.Now().Add(eventTimeout))
+		_ = control.SetWriteDeadline(time.Now().Add(s.eventTimeout))
 		_, err = fmt.Fprintf(w, "event: %s\n%sdata: %s\n\n", event, id, b)
-		return err == nil && control.Flush() == nil
+		if err != nil || control.Flush() != nil {
+			return false
+		}
+		_ = control.SetWriteDeadline(time.Time{})
+		return true
 	}
-	_ = control.SetWriteDeadline(time.Now().Add(eventTimeout))
+	_ = control.SetWriteDeadline(time.Now().Add(s.eventTimeout))
 	w.WriteHeader(http.StatusOK)
 	if control.Flush() != nil || r.Method == http.MethodHead {
 		return
 	}
+	// Over HTTP/2 a deadline that passes ends the connection, also when it is
+	// only quiet. So there is one while sending, and none in between.
+	_ = control.SetWriteDeadline(time.Time{})
+	defer func() { _ = control.SetWriteDeadline(time.Now().Add(s.eventTimeout)) }()
 
 	if last := r.Header.Get("Last-Event-ID"); last != "" && last != known.id() {
 		if !send("state", known.id(), stateChange{"StateChange", known}) || closeAfter == "state" {
