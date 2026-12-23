@@ -53,11 +53,12 @@ func (i invocation) MarshalJSON() ([]byte, error) {
 const requestError = "urn:ietf:params:jmap:error:"
 
 func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
-	if !s.enter(u.Name) {
+	leave := s.enter("api", u.Name, s.limits.ConcurrentRequests)
+	if leave == nil {
 		problem(w, http.StatusBadRequest, requestError+"limit", "maxConcurrentRequests", "Too many requests at the same time.")
 		return
 	}
-	defer s.leave(u.Name)
+	defer leave()
 
 	if t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || t != "application/json" {
 		problem(w, http.StatusBadRequest, requestError+"notJSON", "", "The content type must be application/json.")
@@ -86,7 +87,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
 	}
 	using := map[string]bool{}
 	for _, c := range req.Using {
-		if !s.caps[c] {
+		if _, ok := s.caps[c]; !ok {
 			problem(w, http.StatusBadRequest, requestError+"unknownCapability", "", fmt.Sprintf("The server does not support %q.", c))
 			return
 		}
@@ -136,21 +137,22 @@ func validCreated(m map[ID]ID) bool {
 	return true
 }
 
-func (s *Server) enter(name string) bool {
+// enter counts something that a user may only do a few times at once. It
+// returns the function that ends it, or nil if there are too many.
+func (s *Server) enter(what, name string, limit int) (leave func()) {
+	key := what + " " + name
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.active[name] >= s.limits.ConcurrentRequests {
-		return false
+	if s.active[key] >= limit {
+		return nil
 	}
-	s.active[name]++
-	return true
-}
-
-func (s *Server) leave(name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.active[name]--; s.active[name] == 0 {
-		delete(s.active, name)
+	s.active[key]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.active[key]--; s.active[key] == 0 {
+			delete(s.active, key)
+		}
 	}
 }
 
@@ -217,7 +219,7 @@ func (c *call) account(id *ID, capability string) (Account, error) {
 	}
 	for _, a := range c.user.Accounts {
 		if a.ID == *id {
-			if !a.supports(capability) {
+			if capability != "" && !a.supports(capability) {
 				return a, &Error{Type: "accountNotSupportedByMethod"}
 			}
 			return a, nil

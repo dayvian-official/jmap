@@ -470,13 +470,16 @@ func FuzzAPI(f *testing.F) {
 	f.Add(`["Node/set",{"accountId":"a","update":{"n2":{"meta/a~1b/c":2,"in/#x":true}},"create":{"x":{"parent":"#y"}},"destroy":["#x"]},"0"]`)
 	f.Add(`["Core/echo",{"a":[{"b":[1]}]},"0"],["Node/get",{"accountId":"a","#ids":{"resultOf":"0","name":"Core/echo","path":"/a/*/b"}},"1"]`)
 	f.Add(`["Node/changes",{"accountId":"a","sinceState":"s0","maxChanges":1},"0"]`)
+	f.Add(`["Node/query",{"accountId":"a","filter":{"operator":"NOT","conditions":[{"name":"x"}]},"sort":[{"property":"id"}],"position":-1,"anchor":"n1","anchorOffset":2,"limit":1},"0"]`)
 	f.Fuzz(func(t *testing.T, methods string) {
 		if strings.Contains(methods, "crash") || strings.Contains(methods, "panic") || strings.Contains(methods, "bad") || strings.Contains(methods, `\`) {
 			t.Skip() // these make the test store fail on purpose
 		}
 		var log []string
 		s := seed()
-		w := post(newServer(s, &log), `{"using":["`+using+`"],"methodCalls":[`+methods+`]}`)
+		srv := newServer(s, &log)
+		jmap.RegisterQuery(srv, "Node", s)
+		w := post(srv, `{"using":["`+using+`"],"methodCalls":[`+methods+`]}`)
 		var v any
 		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || w.Code != 200 && w.Code != 400 {
 			t.Fatalf("got %d %s", w.Code, w.Body)
