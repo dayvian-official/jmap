@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -34,7 +35,11 @@ func Register[T any](s *Server, capability, name string, store Reader[T]) {
 		panic("jmap: " + name + " is registered twice")
 	}
 	o := &objects[T]{kind: describe(reflect.TypeFor[T]()), capability: capability, store: store}
-	s.caps[capability] = true
+	s.caps[capability] = struct{}{}
+	s.types = append(s.types, objectType{name, capability, func(ctx context.Context, account ID) (State, error) {
+		_, state, err := store.Get(ctx, account, []ID{}, []string{"id"})
+		return state, err
+	}})
 	s.methods[name+"/get"] = method{capability, o.get}
 	s.methods[name+"/changes"] = method{capability, o.changes}
 
@@ -233,6 +238,23 @@ type setArguments struct {
 	Destroy   []ID          `json:"destroy"`
 }
 
+func (in *setArguments) check(limit int) error {
+	for id, v := range in.Create {
+		if !id.Valid() || v == nil {
+			return badArguments("create needs valid creation IDs and objects")
+		}
+	}
+	for _, v := range in.Update {
+		if v == nil {
+			return badArguments("update needs an object for each ID")
+		}
+	}
+	if len(in.Create)+len(in.Update)+len(in.Destroy) > limit {
+		return ErrRequestTooLarge
+	}
+	return nil
+}
+
 type setResult struct {
 	AccountID    ID             `json:"accountId"`
 	OldState     State          `json:"oldState"`
@@ -264,18 +286,8 @@ func (o *objects[T]) set(ctx context.Context, c *call) (any, error) {
 	if a.ReadOnly {
 		return nil, &Error{Type: "accountReadOnly"}
 	}
-	for id, v := range in.Create {
-		if !id.Valid() || v == nil {
-			return nil, badArguments("create needs valid creation IDs and objects")
-		}
-	}
-	for _, v := range in.Update {
-		if v == nil {
-			return nil, badArguments("update needs an object for each ID")
-		}
-	}
-	if len(in.Create)+len(in.Update)+len(in.Destroy) > c.server.limits.ObjectsInSet {
-		return nil, ErrRequestTooLarge
+	if err := in.check(c.server.limits.ObjectsInSet); err != nil {
+		return nil, err
 	}
 
 	var s *setter[T]
@@ -286,6 +298,7 @@ func (o *objects[T]) set(ctx context.Context, c *call) (any, error) {
 	})
 	if err != nil {
 		if o.separate && s != nil && s.changed {
+			c.server.Changed(a.ID)
 			c.report(err)
 			return nil, &Error{Type: "serverPartialFail"}
 		}
@@ -294,8 +307,9 @@ func (o *objects[T]) set(ctx context.Context, c *call) (any, error) {
 	if s == nil {
 		return nil, errors.New("the store did not run the function passed to Write")
 	}
-	for k, id := range s.created {
-		c.created[k] = id
+	maps.Copy(c.created, s.created)
+	if s.out.OldState != s.out.NewState {
+		c.server.Changed(a.ID)
 	}
 	return s.answer, nil
 }
@@ -393,8 +407,13 @@ func (s *setter[T]) run(in *setArguments) (err error) {
 		return err
 	}
 	// Encode before the commit, so a failure cannot hide a change.
-	s.answer, err = json.Marshal(s.out, json.Deterministic(true), json.FormatNilMapAsNull(true), json.FormatNilSliceAsNull(true))
+	s.answer, err = withNulls(s.out)
 	return err
+}
+
+// withNulls encodes a response in which an empty list or map is null.
+func withNulls(v any) (jsontext.Value, error) {
+	return json.Marshal(v, json.Deterministic(true), json.FormatNilMapAsNull(true), json.FormatNilSliceAsNull(true))
 }
 
 // outcome separates a refused object from an error that stops the call.

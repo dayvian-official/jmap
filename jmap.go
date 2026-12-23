@@ -47,6 +47,9 @@ type User struct {
 	// simultaneous requests counts per name.
 	Name     string
 	Accounts []Account
+	// Credential names what the person signed in with, such as the ID of an
+	// app password or a session. A push address belongs to one credential.
+	Credential string
 }
 
 // Account is a collection of objects that the user may open.

@@ -6,9 +6,11 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Server answers JMAP requests. Set the fields and call [Register] before it
@@ -35,14 +37,32 @@ type Server struct {
 	// writes them to the standard logger of log/slog.
 	OnError func(r *http.Request, method string, err error)
 
-	once    sync.Once
-	limits  Limits
-	started bool
-	methods map[string]method
-	caps    map[string]bool
+	// Blobs stores files. Without it clients cannot upload anything.
+	Blobs Blobs
 
-	mu     sync.Mutex
-	active map[string]int
+	// Push sends notifications to addresses of clients. Without it clients
+	// can only keep a connection open.
+	Push *Push
+
+	// Collations are the names of the algorithms that sorting supports, such
+	// as "i;unicode-casemap".
+	Collations []string
+
+	once     sync.Once
+	limits   Limits
+	started  bool
+	methods  map[string]method
+	caps     map[string]any
+	types    []objectType
+	mux      *http.ServeMux
+	eventGap time.Duration
+
+	closeOnce sync.Once
+	closed    chan struct{}
+
+	mu        sync.Mutex
+	active    map[string]int
+	listeners map[*listener]bool
 }
 
 // Limits protect the server. Clients can read them.
@@ -52,6 +72,9 @@ type Limits struct {
 	CallsInRequest     int // default 16
 	ObjectsInGet       int // default 500
 	ObjectsInSet       int // default 500
+	SizeUpload         int // bytes in one file, default 50,000,000
+	ConcurrentUploads  int // uploads at the same time per user, default 4
+	ConcurrentEvents   int // open event connections per user, default 10
 }
 
 func (s *Server) start() {
@@ -75,9 +98,27 @@ func (s *Server) start() {
 			CallsInRequest:     def(l.CallsInRequest, 16),
 			ObjectsInGet:       def(l.ObjectsInGet, 500),
 			ObjectsInSet:       def(l.ObjectsInSet, 500),
+			SizeUpload:         def(l.SizeUpload, 50_000_000),
+			ConcurrentUploads:  def(l.ConcurrentUploads, 4),
+			ConcurrentEvents:   def(l.ConcurrentEvents, 10),
 		}
 		s.init()
 		s.active = map[string]int{}
+		s.listeners = map[*listener]bool{}
+		s.closed = make(chan struct{})
+		s.eventGap = time.Second
+		s.mux = http.NewServeMux()
+		s.route("GET /.well-known/jmap", s.serveSession)
+		s.route("POST /jmap/api", s.serveAPI)
+		s.route("GET /jmap/events", s.serveEvents)
+		if s.Blobs != nil {
+			s.route("POST /jmap/upload/{account}", s.serveUpload)
+			s.route("GET /jmap/download/{account}/{blob}/{name...}", s.serveDownload)
+			s.methods["Blob/copy"] = method{CoreCapability, copyBlobs}
+		}
+		if s.Push != nil {
+			s.Push.start(s)
+		}
 		s.started = true
 	})
 }
@@ -86,45 +127,36 @@ func (s *Server) init() {
 	if s.methods != nil {
 		return
 	}
-	s.caps = map[string]bool{CoreCapability: true}
+	s.caps = map[string]any{CoreCapability: struct{}{}}
 	s.methods = map[string]method{"Core/echo": {CoreCapability, echo}}
 }
 
 // ServeHTTP implements [http.Handler].
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.start()
-	var allow string
-	var handle func(http.ResponseWriter, *http.Request, User)
-	switch r.URL.Path {
-	case "/.well-known/jmap":
-		allow, handle = http.MethodGet, s.serveSession
-	case "/jmap/api":
-		allow, handle = http.MethodPost, s.serveAPI
-	default:
-		http.NotFound(w, r)
-		return
-	}
-	if r.Method != allow {
-		w.Header().Set("Allow", allow)
-		problem(w, http.StatusMethodNotAllowed, "about:blank", "", "Use "+allow+".")
-		return
-	}
-	u, err := s.Authenticate(r)
-	switch {
-	case errors.Is(err, ErrUnauthenticated):
-		c := s.Challenge
-		if c == "" {
-			c = `Basic realm="jmap", charset="UTF-8"`
+	s.mux.ServeHTTP(w, r)
+}
+
+// route adds a page that is only for people who are signed in.
+func (s *Server) route(pattern string, handle func(http.ResponseWriter, *http.Request, User)) {
+	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		u, err := s.Authenticate(r)
+		switch {
+		case errors.Is(err, ErrUnauthenticated):
+			c := s.Challenge
+			if c == "" {
+				c = `Basic realm="jmap", charset="UTF-8"`
+			}
+			w.Header().Set("WWW-Authenticate", c)
+			problem(w, http.StatusUnauthorized, "about:blank", "", "Sign in first.")
+			return
+		case err != nil:
+			s.report(r, "", err)
+			problem(w, http.StatusInternalServerError, "about:blank", "", "Signing in failed on the server.")
+			return
 		}
-		w.Header().Set("WWW-Authenticate", c)
-		problem(w, http.StatusUnauthorized, "about:blank", "", "Sign in first.")
-		return
-	case err != nil:
-		s.report(r, "", err)
-		problem(w, http.StatusInternalServerError, "about:blank", "", "Signing in failed on the server.")
-		return
-	}
-	handle(w, r, u)
+		handle(w, r, u)
+	})
 }
 
 func (s *Server) report(r *http.Request, method string, err error) {
@@ -176,20 +208,23 @@ func (s *Server) session(u User) session {
 		UploadURL:       s.URL + "/jmap/upload/{accountId}",
 		EventSourceURL:  s.URL + "/jmap/events?types={types}&closeafter={closeafter}&ping={ping}",
 	}
-	for c := range s.caps {
-		out.Capabilities[c] = struct{}{}
-	}
-	out.Capabilities[CoreCapability] = coreCapability{
+	maps.Copy(out.Capabilities, s.caps)
+	core := coreCapability{
+		CollationAlgorithms:   s.Collations,
 		MaxSizeRequest:        s.limits.SizeRequest,
 		MaxConcurrentRequests: s.limits.ConcurrentRequests,
 		MaxCallsInRequest:     s.limits.CallsInRequest,
 		MaxObjectsInGet:       s.limits.ObjectsInGet,
 		MaxObjectsInSet:       s.limits.ObjectsInSet,
 	}
+	if s.Blobs != nil {
+		core.MaxSizeUpload, core.MaxConcurrentUpload = s.limits.SizeUpload, s.limits.ConcurrentUploads
+	}
+	out.Capabilities[CoreCapability] = core
 	for _, a := range u.Accounts {
 		caps := map[string]any{}
 		for c := range s.caps {
-			if c == CoreCapability || !a.supports(c) {
+			if c == CoreCapability || c == vapidCapability || !a.supports(c) {
 				continue
 			}
 			caps[c] = struct{}{}

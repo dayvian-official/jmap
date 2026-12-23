@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/dayvian-official/jmap"
@@ -69,6 +70,37 @@ func (s *store) Changes(_ context.Context, _ jmap.ID, since jmap.State, max int)
 		}
 	}
 	return out, nil
+}
+
+func (s *store) Query(_ context.Context, _ jmap.ID, q jmap.Query[Filter]) (jmap.Result, error) {
+	for _, by := range q.Sort {
+		if by.Property != "title" {
+			return jmap.Result{}, jmap.ErrUnsupportedSort
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var ids []jmap.ID
+	for id, t := range s.items {
+		if q.Filter.Match(func(f Filter) bool {
+			return (f.Done == nil || *f.Done == t.Done) && strings.Contains(strings.ToLower(t.Title), strings.ToLower(f.Text))
+		}) {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, func(a, b jmap.ID) int {
+		for _, by := range q.Sort {
+			c := strings.Compare(strings.ToLower(s.items[a].Title), strings.ToLower(s.items[b].Title))
+			if by.Descending {
+				c = -c
+			}
+			if c != 0 {
+				return c
+			}
+		}
+		return strings.Compare(string(a), string(b))
+	})
+	return q.Page(ids, state(len(s.log)))
 }
 
 func (s *store) Write(_ context.Context, _ jmap.ID, fn func(jmap.Tx[Todo]) error) error {
