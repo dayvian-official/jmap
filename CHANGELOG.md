@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change the API.
 
+## Unreleased
+
+- Event connections over HTTP/2 stay open when nothing changes. They ended after 30 seconds.
+
 ## 0.1.0 (2026-12-23)
 
 The first version.

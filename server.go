@@ -47,14 +47,15 @@ type Server struct {
 	// as "i;unicode-casemap".
 	Collations []string
 
-	once     sync.Once
-	limits   Limits
-	started  bool
-	methods  map[string]method
-	caps     map[string]capability
-	types    []objectType
-	mux      *http.ServeMux
-	eventGap time.Duration
+	once         sync.Once
+	limits       Limits
+	started      bool
+	methods      map[string]method
+	caps         map[string]capability
+	types        []objectType
+	mux          *http.ServeMux
+	eventGap     time.Duration
+	eventTimeout time.Duration // for a client to accept one event
 
 	closeOnce sync.Once
 	closed    chan struct{}
@@ -112,6 +113,7 @@ func (s *Server) start() {
 		s.listeners = map[*listener]bool{}
 		s.closed = make(chan struct{})
 		s.eventGap = time.Second
+		s.eventTimeout = 30 * time.Second
 		s.mux = http.NewServeMux()
 		s.route("GET /.well-known/jmap", s.serveSession)
 		s.route("POST /jmap/api", s.serveAPI)

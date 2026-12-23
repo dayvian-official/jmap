@@ -223,13 +223,18 @@ func TestBlobs(t *testing.T) {
 // events reads an event stream line by line.
 func events(t *testing.T, base, query, lastID string) (next func() string, stop func()) {
 	t.Helper()
+	return eventsWith(t, http.DefaultClient, base, query, lastID)
+}
+
+func eventsWith(t *testing.T, client *http.Client, base, query, lastID string) (next func() string, stop func()) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	r, _ := http.NewRequestWithContext(ctx, "GET", base+"/jmap/events?"+query, nil)
 	r.Header.Set("Authorization", "yes")
 	if lastID != "" {
 		r.Header.Set("Last-Event-ID", lastID)
 	}
-	res, err := http.DefaultClient.Do(r)
+	res, err := client.Do(r)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,6 +313,32 @@ func TestEvents(t *testing.T) {
 		if w := send(srv, "GET", "/jmap/events?"+q, nil); w.Code != 400 {
 			t.Errorf("%q gives %d", q, w.Code)
 		}
+	}
+}
+
+// A deadline for one event must not end a connection that is quiet after it.
+// Over HTTP/2 a deadline ends the stream even when nothing is being written.
+func TestEventsStayOpen(t *testing.T) {
+	for _, http2 := range []bool{false, true} {
+		srv := newServer(seed(), nil)
+		srv.SetEventGap(time.Millisecond)
+		srv.SetEventTimeout(200 * time.Millisecond)
+		ts := httptest.NewUnstartedServer(srv)
+		ts.EnableHTTP2 = http2
+		ts.Config.WriteTimeout = 200 * time.Millisecond
+		ts.StartTLS()
+		next, stop := eventsWith(t, ts.Client(), ts.URL, "types=*&closeafter=no&ping=0", "")
+		for range 2 {
+			time.Sleep(500 * time.Millisecond)
+			calls(t, srv, `["Node/set",{"accountId":"a","create":{"k":{"name":"x"}}},"0"]`)
+			if got := next(); !strings.HasPrefix(got, "event: state") {
+				t.Errorf("HTTP/2 %v: %q", http2, got)
+				break
+			}
+		}
+		stop()
+		srv.Close()
+		ts.Close()
 	}
 }
 
