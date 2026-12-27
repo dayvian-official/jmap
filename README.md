@@ -2,7 +2,7 @@
 
 Add [JMAP](https://jmap.io) to a Go server that already has its own storage.
 
-You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages, and for contacts it checks the cards. It needs the Go standard library, and the packages `mail`, `contacts`, `calendars` and `principals` also need `golang.org/x/text`.
+You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages, and for contacts it checks the cards. It needs the Go standard library, and the packages `mail`, `contacts`, `calendars`, `principals` and `quotas` also need `golang.org/x/text`.
 
 **Status:** early development. The core and mail work, but no real product uses them yet, nobody outside the project has reviewed the security, and the API can still change. The public JMAP test suite passes except for one test, and the mail apps aerc and meli work with it. [docs/standards.md](docs/standards.md) lists exactly what is supported.
 
@@ -134,9 +134,18 @@ principals.Register(srv, principals.Config{Principals: people, Notifications: no
 - An account of someone else is `Unlisted` while the user subscribes to nothing in it. Methods can still use it.
 - Give your own type a property `shareWith` of type `jmap.Shares`. `principals.CheckShares` checks a change of it, and `principals.Compare` tells who to notify. Address books already do the first.
 
+## Files and quotas
+
+`jmap.RegisterBlobs` lets clients make and read small files in a normal request (RFC 9404), after `Server.Blobs` is set. The package [quotas](quotas) tells them how much they may store and send (RFC 9425):
+
+```go
+jmap.RegisterBlobs(srv, jmap.BlobMethods{})
+quotas.Register(srv, limits) // your storage of quotas.Quota
+```
+
 ## Your own methods
 
-`Server.Handle` adds a method, `Server.Wrap` changes an existing one, and `Server.Describe` sets what clients read about a capability. The packages `mail`, `contacts`, `calendars` and `principals` are built on these public functions too.
+`Server.Handle` adds a method, `Server.Wrap` changes an existing one, and `Server.Describe` sets what clients read about a capability. The packages `mail`, `contacts`, `calendars`, `principals` and `quotas` are built on these public functions too.
 
 ## Files
 

@@ -46,6 +46,12 @@ type Config struct {
 	// message, which keeps its From. If it is nil, all of these are refused.
 	MaySend func(ctx context.Context, account jmap.ID, s Sending) (bool, error)
 
+	// Signatures checks the S/MIME signatures of messages, for RFC 9219. It is
+	// optional. The emails have at least an ID and a BlobID. A message that is
+	// left out has no signature. The search in Emails then also gets the
+	// conditions that start with HasSMIME and HasVerifiedSMIME.
+	Signatures func(ctx context.Context, account jmap.ID, emails []Email) (map[jmap.ID]Signature, error)
+
 	// Receipts sends read receipts. It is optional, and needs Identities.
 	Receipts Receipts
 
@@ -181,6 +187,9 @@ func Register(s *jmap.Server, c Config) {
 	}
 	if c.Receipts != nil {
 		m.registerReceipts(s)
+	}
+	if c.Signatures != nil {
+		s.Describe(SignatureCapability, nil, nil)
 	}
 	if c.Vacation != nil {
 		jmap.Register(s, VacationCapability, "VacationResponse", vacation(c.Vacation))

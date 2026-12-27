@@ -152,3 +152,30 @@ func TestReceipts(t *testing.T) {
 	}
 	has(t, string(r.sent[1].Raw), "Auto-Submitted: auto-replied\r\n", "Subject: Read receipt\r\n", "!message/rfc822")
 }
+
+func TestSignatures(t *testing.T) {
+	alice := custom(t, func(c *mail.Config) {
+		c.Signatures = func(_ context.Context, _ jmap.ID, emails []mail.Email) (map[jmap.ID]mail.Signature, error) {
+			out := map[jmap.ID]mail.Signature{}
+			for _, e := range emails {
+				if e.BlobID == "" {
+					t.Error("no blob")
+				}
+				if e.ID == emails[0].ID {
+					out[e.ID] = mail.Signature{Status: mail.SignatureFailed, AtDelivery: mail.SignatureVerified, Errors: []string{"expired"}}
+				}
+			}
+			return out, nil
+		}
+	})
+	first, second := alice.add("alice", "m1", "From: a@example.net\r\n\r\n1"), alice.add("alice", "m1", "From: a@example.net\r\n\r\n2")
+	alice.expect(`["Email/get", {"accountId": "alice", "ids": ["`+first+`", "`+second+`"], "properties": ["smimeStatus", "smimeStatusAtDelivery", "smimeErrors", "smimeVerifiedAt"]}, "0"]`,
+		`{"id":"`+first+`","smimeErrors":["expired"],"smimeStatus":"signed/failed","smimeStatusAtDelivery":"signed/verified","smimeVerifiedAt":null}`,
+		`{"id":"`+second+`","smimeErrors":null,"smimeStatus":null,"smimeStatusAtDelivery":null,"smimeVerifiedAt":null}`)
+	alice.expect(`["Email/get", {"accountId": "alice", "ids": ["`+first+`"]}, "0"]`, "!smime")
+	has(t, alice.http("GET", "/.well-known/jmap", "", "").Body.String(), `"`+mail.SignatureCapability+`":{}`)
+
+	plain, _ := start(t)
+	plain.expect(`["Email/get", {"accountId": "alice", "ids": [], "properties": ["smimeStatus"]}, "0"]`, "invalidArguments")
+	plain.expect(`["Email/query", {"accountId": "alice", "filter": {"hasSmime": true}}, "0"]`, "unsupportedFilter")
+}

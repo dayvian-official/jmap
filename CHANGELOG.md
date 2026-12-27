@@ -15,6 +15,10 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `Set`, `SetOf` and `Words` moved from `mail` to `jmap`. The old names still work.
 - `mail`: `Config.MaySend` can allow other senders, such as for a colleague or to redirect a message, and an empty return address.
 - `mail`: read receipts, RFC 9007.
+- `mail`: the status of S/MIME signatures, RFC 9219, if the application checks them.
+- `quotas`: RFC 9425, how much someone may store or send.
+- `jmap`: `RegisterBlobs` for RFC 9404, to make and read small files in a normal request.
+- `jmap`: `Call.Uses` tells whether the client asked for a type.
 - `mail`: refuse to write an address with a quote that never ends, such as `"\"`. In a message it took the next address with it.
 
 ## 0.1.1 (2026-12-23)
