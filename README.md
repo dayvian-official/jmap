@@ -2,7 +2,7 @@
 
 Add [JMAP](https://jmap.io) to a Go server that already has its own storage.
 
-You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages, and for contacts it checks the cards. It needs the Go standard library, and the packages `mail`, `contacts` and `principals` also need `golang.org/x/text`.
+You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages, and for contacts it checks the cards. It needs the Go standard library, and the packages `mail`, `contacts`, `calendars` and `principals` also need `golang.org/x/text`.
 
 **Status:** early development. The core and mail work, but no real product uses them yet, nobody outside the project has reviewed the security, and the API can still change. The public JMAP test suite passes except for one test, and the mail apps aerc and meli work with it. [docs/standards.md](docs/standards.md) lists exactly what is supported.
 
@@ -105,6 +105,20 @@ contacts.Register(srv, contacts.Config{AddressBooks: books, Cards: cards})
 
 Try it with `go run ./examples/contacts`, and sign in as `alice@example.com` with the password `demo`.
 
+## Calendars
+
+The package [calendars](calendars) adds calendars and events that can repeat, as JSCalendar events. **It follows drafts**, so it changes when they do.
+
+```go
+calendars.Register(srv, calendars.Config{Calendars: lists, Identities: identities, Events: events, IsLocal: isLocal})
+```
+
+- Your storage keeps a `calendars.Calendar` and a `calendars.Event`, and says which addresses belong to the account. The library checks what clients send, and works with single dates of a series.
+- For a shared calendar, storage returns every event as a whole. The library leaves out what someone may not see, and refuses what they may not change. `Event.TakePersonal` splits off what each user has for themselves, such as alerts.
+- `Event.Occurrences` gives the dates of an event in a period, and `Event.Instance` one of them as an event of its own.
+- The library searches by itself. With thousands of events, implement `calendars.Finder`, so that it only loads those in some days.
+- Storage sends the messages to participants. `calendars.SendMessages` says when the client wants that.
+
 ## Sharing
 
 The package [principals](principals) adds the people, groups and rooms that data can be shared with (RFC 9670), and notifications for someone whose rights changed.
@@ -119,7 +133,7 @@ principals.Register(srv, principals.Config{Principals: people, Notifications: no
 
 ## Your own methods
 
-`Server.Handle` adds a method, `Server.Wrap` changes an existing one, and `Server.Describe` sets what clients read about a capability. The packages `mail`, `contacts` and `principals` are built on these public functions too.
+`Server.Handle` adds a method, `Server.Wrap` changes an existing one, and `Server.Describe` sets what clients read about a capability. The packages `mail`, `contacts`, `calendars` and `principals` are built on these public functions too.
 
 ## Files
 
