@@ -22,7 +22,7 @@ func limited(t *testing.T) (client, *countingBlobs) {
 	srv := &jmap.Server{URL: "http://localhost:8080", Authenticate: login, Blobs: b, Limits: jmap.Limits{SizeResponse: 1_000_000, ConcurrentDownloads: 3}}
 	mail.Register(srv, mail.Config{Mailboxes: mailboxStore{s}, Threads: threadStore{s}, Emails: emailStore{s}, Identities: identityStore{s}, Submissions: submissionStore{s},
 		Vacation: vacationStore{s}, Limits: mail.Limits{Message: 1_000_000}})
-	return client{t, srv, "alice@example.com"}, b
+	return client{t: t, srv: srv, user: "alice@example.com"}, b
 }
 
 type countingBlobs struct {
@@ -174,7 +174,7 @@ func TestDeepFolders(t *testing.T) {
 	}
 	srv := &jmap.Server{URL: "http://localhost:8080", Authenticate: login, Blobs: blobStore{s}}
 	mail.Register(srv, mail.Config{Mailboxes: mailboxStore{s}, Threads: threadStore{s}, Emails: emailStore{s}})
-	_, got := client{t, srv, "alice@example.com"}.size(`["Mailbox/query",{"accountId":"alice","sortAsTree":true,"filterAsTree":true},"0"]`)
+	_, got := client{t: t, srv: srv, user: "alice@example.com"}.size(`["Mailbox/query",{"accountId":"alice","sortAsTree":true,"filterAsTree":true},"0"]`)
 	if !strings.Contains(got, `"x0","x1","x2"`) || !strings.Contains(got, `"x96","x97"`) {
 		t.Errorf("%.300s", got)
 	}
@@ -187,7 +187,7 @@ func TestPrimaryAccount(t *testing.T) {
 		srv := &jmap.Server{URL: "http://localhost:8080", Blobs: blobStore{s}}
 		srv.Authenticate = authenticate(n)
 		mail.Register(srv, mail.Config{Mailboxes: mailboxStore{s}, Threads: threadStore{s}, Emails: emailStore{s}})
-		got := client{t, srv, "x"}.http("GET", "/.well-known/jmap", "", "").Body.String()
+		got := client{t: t, srv: srv, user: "x"}.http("GET", "/.well-known/jmap", "", "").Body.String()
 		if strings.Contains(got, `"primaryAccounts":{"urn:ietf:params:jmap:mail":"a0"}`) != want {
 			t.Errorf("%d shared accounts: %s", n, got)
 		}

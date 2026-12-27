@@ -13,6 +13,8 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `jmap`: `User.Principals`, `Account.Owner`, `Account.Unlisted`, `Server.DescribeUser`, `Server.AccountInfo` and `WithOnlyDestroy`.
 - `jmap`: `RegisterCopy`, `Checked`, `WithSetDefault`, `Server.CopyBlob`, `Shares`, and types that keep properties they do not know.
 - `Set`, `SetOf` and `Words` moved from `mail` to `jmap`. The old names still work.
+- `mail`: `Config.MaySend` can allow other senders, such as for a colleague or to redirect a message, and an empty return address.
+- `mail`: read receipts, RFC 9007.
 - `mail`: refuse to write an address with a quote that never ends, such as `"\"`. In a message it took the next address with it.
 
 ## 0.1.1 (2026-12-23)

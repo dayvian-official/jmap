@@ -19,11 +19,12 @@ type client struct {
 	t    *testing.T
 	srv  *jmap.Server
 	user string
+	more string // capabilities
 }
 
 func start(t *testing.T) (alice, bob client) {
 	srv, _ := newServer("http://localhost:8080")
-	return client{t, srv, "alice@example.com"}, client{t, srv, "bob@example.com"}
+	return client{t: t, srv: srv, user: "alice@example.com"}, client{t: t, srv: srv, user: "bob@example.com"}
 }
 
 func (c client) http(method, path, contentType, body string) *httptest.ResponseRecorder {
@@ -38,7 +39,7 @@ func (c client) http(method, path, contentType, body string) *httptest.ResponseR
 // call sends method calls and returns the responses as [name, result, id].
 func (c client) call(calls string) []string {
 	c.t.Helper()
-	w := c.http("POST", "/jmap/api", "application/json", `{"using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission", "urn:ietf:params:jmap:vacationresponse"], "methodCalls": [`+calls+`]}`)
+	w := c.http("POST", "/jmap/api", "application/json", `{"using": ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail", "urn:ietf:params:jmap:submission", "urn:ietf:params:jmap:vacationresponse"`+c.more+`], "methodCalls": [`+calls+`]}`)
 	var out struct {
 		MethodResponses []any `json:"methodResponses"`
 	}

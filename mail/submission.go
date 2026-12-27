@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -23,6 +24,19 @@ type Identity struct {
 	TextSignature string    `json:"textSignature"`
 	HTMLSignature string    `json:"htmlSignature"`
 	MayDelete     bool      `json:"mayDelete" jmap:"server"`
+}
+
+// Sending is a message for which [Config.MaySend] decides. The addresses are
+// valid, but nothing else about them is certain. A client can write any message
+// and say that it redirects it, so compare that with what really arrived.
+type Sending struct {
+	Identity Identity
+	EmailID  jmap.ID
+	From     []string // in the message
+	Sender   string   // in the message, or empty
+	MailFrom string   // the return address, or empty for none
+	To       []string // where it really goes
+	Message  *Message // for example to look at Resent-From
 }
 
 func (i Identity) allows(address string) bool {
@@ -82,10 +96,10 @@ type DeliveryStatus struct {
 
 // Submissions sends messages.
 //
-// Create receives a submission that was checked: the identity allows the
-// addresses in From and in the envelope, and all recipients are valid. Put Raw
-// in a queue and set ID, SendAt and UndoStatus. The queue must not depend on
-// the Email, which may be destroyed at any time.
+// Create receives a submission that was checked: the identity or
+// [Config.MaySend] allows the addresses in From and in the envelope, and all
+// recipients are valid. Put Raw in a queue and set ID, SendAt and UndoStatus.
+// The queue must not depend on the Email, which may be destroyed at any time.
 //
 // Update is only called to cancel a pending submission. Return
 // [ErrCannotUnsend] if it is too late. Destroy removes the record, and does not
@@ -248,9 +262,19 @@ func (s submissions) Create(ctx context.Context, account jmap.ID, v *Submission)
 	if err != nil {
 		return &jmap.Error{Type: "invalidEmail", Description: "The email is not a valid message."}
 	}
-	if v.Envelope, err = s.m.envelope(msg, identities[0], v.Envelope); err != nil {
+	envelope, ask, err := s.m.envelope(msg, identities[0], v.Envelope)
+	if err != nil {
 		return err
 	}
+	if ask != nil {
+		ask.EmailID = v.EmailID
+		if ok, err := s.m.MaySend(ctx, account, *ask); err != nil {
+			return err
+		} else if !ok {
+			return ask.refused(identities[0])
+		}
+	}
+	v.Envelope = envelope
 	v.ThreadID = emails[0].ThreadID
 	v.Raw = withoutFields(raw, "bcc", "resent-bcc")
 	if err := s.Submissions.Create(ctx, account, v); err != nil {
@@ -269,9 +293,24 @@ func valid(id jmap.ID) []jmap.ID {
 	return []jmap.ID{}
 }
 
+// refused returns the reason to refuse a message, or nil if the identity has all
+// its addresses.
+func (s *Sending) refused(who Identity) error {
+	for _, a := range append([]string{cmp.Or(s.Sender, s.From[0])}, s.From...) {
+		if !who.allows(a) {
+			return ErrForbiddenFrom
+		}
+	}
+	if !who.allows(s.MailFrom) {
+		return &jmap.Error{Type: "forbiddenMailFrom"}
+	}
+	return nil
+}
+
 // envelope checks who sends and who receives. It makes the envelope if the
-// client did not give one (RFC 8621, section 7).
-func (m *server) envelope(msg *Message, who Identity, e *Envelope) (*Envelope, error) {
+// client did not give one (RFC 8621, section 7). It returns a Sending if MaySend
+// has to decide.
+func (m *server) envelope(msg *Message, who Identity, e *Envelope) (*Envelope, *Sending, error) {
 	people := func(name string) (list []Address, fields int) {
 		for _, h := range msg.Headers {
 			if strings.EqualFold(h.Name, name) {
@@ -283,7 +322,7 @@ func (m *server) envelope(msg *Message, who Identity, e *Envelope) (*Envelope, e
 	}
 	if msg.irregular {
 		// Someone else could see another sender than the one we check.
-		return nil, &jmap.Error{Type: "invalidEmail", Description: "The header has too many fields, or a line that is not a field."}
+		return nil, nil, &jmap.Error{Type: "invalidEmail", Description: "The header has too many fields, or a line that is not a field."}
 	}
 	from, n := people("From")
 	sender, senders := people("Sender")
@@ -298,12 +337,7 @@ func (m *server) envelope(msg *Message, who Identity, e *Envelope) (*Envelope, e
 		invalid = append(invalid, "sentAt")
 	}
 	if invalid != nil {
-		return nil, &jmap.Error{Type: "invalidEmail", Properties: invalid}
-	}
-	for _, a := range slices.Concat(from, sender) {
-		if !who.allows(a.Email) {
-			return nil, ErrForbiddenFrom
-		}
+		return nil, nil, &jmap.Error{Type: "invalidEmail", Properties: invalid}
 	}
 	if e == nil {
 		e = &Envelope{MailFrom: EnvelopeAddress{Email: append(sender, from...)[0].Email}}
@@ -320,14 +354,25 @@ func (m *server) envelope(msg *Message, who Identity, e *Envelope) (*Envelope, e
 			return seen[key]
 		})
 	}
-	if !who.allows(e.MailFrom.Email) || !validAddress(e.MailFrom.Email) {
-		return nil, &jmap.Error{Type: "forbiddenMailFrom"}
+	s := &Sending{Identity: who, MailFrom: e.MailFrom.Email, Message: msg}
+	for _, a := range from {
+		s.From = append(s.From, a.Email)
+	}
+	if len(sender) > 0 {
+		s.Sender = sender[0].Email
+	}
+	reason := s.refused(who)
+	if reason != nil && m.MaySend == nil {
+		return nil, nil, reason
+	}
+	if s.MailFrom != "" && !validAddress(s.MailFrom) {
+		return nil, nil, &jmap.Error{Type: "forbiddenMailFrom"}
 	}
 	if len(e.RcptTo) == 0 {
-		return nil, &jmap.Error{Type: "noRecipients"}
+		return nil, nil, &jmap.Error{Type: "noRecipients"}
 	}
 	if limit := m.Limits.Recipients; len(e.RcptTo) > limit {
-		return nil, &jmap.Error{Type: "tooManyRecipients", Extra: map[string]any{"maxRecipients": limit}}
+		return nil, nil, &jmap.Error{Type: "tooManyRecipients", Extra: map[string]any{"maxRecipients": limit}}
 	}
 	var wrong []string
 	for _, a := range e.RcptTo {
@@ -336,16 +381,22 @@ func (m *server) envelope(msg *Message, who Identity, e *Envelope) (*Envelope, e
 		}
 	}
 	if wrong != nil {
-		return nil, &jmap.Error{Type: "invalidRecipients", Extra: map[string]any{"invalidRecipients": wrong}}
+		return nil, nil, &jmap.Error{Type: "invalidRecipients", Extra: map[string]any{"invalidRecipients": wrong}}
 	}
 	for _, a := range append([]EnvelopeAddress{e.MailFrom}, e.RcptTo...) {
 		for name, value := range a.Parameters {
 			if !m.extension(parameterOf[strings.ToUpper(name)]) || value != nil && (hasControl(*value) || strings.ContainsAny(*value, "\t")) {
-				return nil, jmap.Invalid("the server does not support the parameter "+name, "envelope")
+				return nil, nil, jmap.Invalid("the server does not support the parameter "+name, "envelope")
 			}
 		}
 	}
-	return e, nil
+	if reason == nil {
+		return e, nil, nil
+	}
+	for _, a := range e.RcptTo {
+		s.To = append(s.To, a.Email)
+	}
+	return e, s, nil
 }
 
 // parameterOf maps a parameter to the SMTP extension that defines it.
