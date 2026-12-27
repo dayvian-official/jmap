@@ -554,6 +554,28 @@ func TestPrivacy(t *testing.T) {
 	})
 }
 
+// The calendars of an account can belong to several people, and then only storage
+// knows who may see what, and where the answers go.
+func TestStorageDecides(t *testing.T) {
+	for _, separate := range []bool{false, true} {
+		f := newFixture(t, separate, Limits{}, func(c *Config, _ *jmap.Server) {
+			c.HidesPrivate = true
+			c.IsLocal = func(_ context.Context, _ jmap.ID, e *Event) (bool, error) {
+				return e.CalendarIDs["team"] == (e.OrganizerCalendarAddress == "mailto:other-bob@example.com"), nil
+			}
+		})
+		start := `"start": "2026-01-05T09:00:00", "duration": "PT1H", "title": "Doctor", `
+		for _, privacy := range []string{"private", "secret"} {
+			f.get("bob", f.put(start+`"calendarIds": {"team": true}, "privacy": "`+privacy+`"`), "null", "Doctor", `"isOrigin":true`)
+		}
+		f.get("bob", f.put(start+`"calendarIds": {"team": true}, "organizerCalendarAddress": "mailto:bob@example.com", "participants": {"b": {"calendarAddress": "mailto:bob@example.com"}}`), "null", `"isOrigin":false`)
+		f.set("bob", `"create": {"x": {`+start+`"calendarIds": {"team": true}, "privacy": "private", "participants": {"c": {"calendarAddress": "mailto:cat@example.net"}}}}`,
+			`"organizerCalendarAddress":"mailto:other-bob@example.com"`, `"isOrigin":true`)
+		f.set("ann", `"create": {"x": {`+start+`"calendarIds": {"work": true}, "participants": {"c": {"calendarAddress": "mailto:cat@example.net"}}}}`,
+			`"organizerCalendarAddress":"mailto:ann@example.com"`)
+	}
+}
+
 func TestRights(t *testing.T) {
 	fixture{T: t}.both("", func(f fixture) {
 		people := `"participants": {"a": {"calendarAddress": "mailto:ann@example.com", "isOwner": true}, "b": {"calendarAddress": "mailto:bob@example.com"}, "c": {"calendarAddress": "mailto:carl@example.com"}}`
