@@ -32,10 +32,14 @@ func (p Problem) String() string { return p.Path + " " + p.Text }
 //	language      a language tag (RFC 5646)
 //	min=1 max=9   the range of a number that is there
 //	enum=a|b      one of these or a value of a vendor, also for the keys of a map
-//	type=A|B      the values of "@type", if it is not the name of the Go type
+//	form=x        what the function x in Forms accepts, also for the keys of a map
+//	type=A|B      the values of "@type", if it is not the name of the Go type.
+//	              With "*" it can be anything
 //
 // more checks what a tag cannot say. It gets a pointer to each struct, and
 // returns the property and what is wrong with it, or two empty texts.
+//
+// A list or map with the rule "filled" cannot be there and be empty.
 func Check(v any, more func(v any) (property, text string)) []Problem {
 	c := checker{more: more}
 	c.object(reflect.ValueOf(v).Elem(), nil)
@@ -43,6 +47,10 @@ func Check(v any, more func(v any) (property, text string)) []Problem {
 	slices.SortFunc(c.found, func(a, b Problem) int { return strings.Compare(a.String(), b.String()) })
 	return c.found
 }
+
+// Forms are more forms that a text can have, by the name that a tag uses. Only
+// change it in an init function.
+var Forms = map[string]func(string) bool{"zone": IsTimeZone, "id": func(s string) bool { return jmap.ID(s).Valid() }}
 
 type checker struct {
 	more  func(any) (string, string)
@@ -75,7 +83,7 @@ func (c *checker) object(v reflect.Value, path []string) {
 			if rules.types != nil {
 				allowed = rules.types
 			}
-			if s := v.Field(i).String(); s != "" && !slices.Contains(allowed, s) {
+			if s := v.Field(i).String(); s != "" && !slices.Contains(allowed, s) && allowed[0] != "*" {
 				c.add(at(name), "must be "+strings.Join(allowed, " or "))
 			}
 			continue
@@ -101,6 +109,10 @@ func (c *checker) value(v reflect.Value, path []string, r rules) {
 		}
 		return
 	}
+	if r.filled && (v.Kind() == reflect.Slice || v.Kind() == reflect.Map) && v.Len() == 0 {
+		c.add(path, "is empty")
+		return
+	}
 	switch v.Kind() {
 	case reflect.Pointer:
 		// An object that is there but empty is checked too.
@@ -112,11 +124,15 @@ func (c *checker) value(v reflect.Value, path []string, r rules) {
 			c.object(v, path)
 		}
 	case reflect.Slice:
-		if v.Type().Elem().Kind() != reflect.Struct {
-			return
-		}
 		for i := range v.Len() {
-			c.object(v.Index(i), append(slices.Clone(path), strconv.Itoa(i)))
+			at := append(slices.Clone(path), strconv.Itoa(i))
+			if one := v.Index(i); one.Kind() == reflect.Struct {
+				c.object(one, at)
+			} else if one.IsZero() && r.min != nil && *r.min > 0 {
+				c.add(at, "is out of range")
+			} else {
+				c.value(one, at, rules{min: r.min, max: r.max, enum: r.enum, form: r.form})
+			}
 		}
 	case reflect.Map:
 		for key, val := range v.Seq2() {
@@ -148,6 +164,8 @@ func isObject(t reflect.Type) bool {
 
 type rules struct {
 	required, uri, language bool
+	filled                  bool
+	form                    string
 	min, max                *int64
 	enum, types             []string
 }
@@ -170,6 +188,12 @@ func parse(tag string) (r rules) {
 			r.uri = true
 		case "language":
 			r.language = true
+		case "filled":
+			r.filled = true
+		case "form":
+			if r.form = value; Forms[value] == nil {
+				panic("jsobject: unknown form " + value)
+			}
 		case "min":
 			r.min = number()
 		case "max":
@@ -191,6 +215,8 @@ func (r rules) text(s string) string {
 		return "is not a URI"
 	case r.language && !IsLanguage(s):
 		return "is not a language tag"
+	case r.form != "" && !Forms[r.form](s):
+		return "is not valid"
 	case r.enum != nil && !slices.Contains(r.enum, s) && !IsVendor(s):
 		return "is not a known value"
 	}
