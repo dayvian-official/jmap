@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change the API.
 
+## Unreleased
+
+- `contacts`: RFC 9610, with address books, cards (RFC 9553), search and copying.
+- `jmap`: `RegisterCopy`, `Checked`, `WithSetDefault`, `Server.CopyBlob`, `Shares`, and types that keep properties they do not know.
+- `Set`, `SetOf` and `Words` moved from `mail` to `jmap`. The old names still work.
+
 ## 0.1.1 (2026-12-23)
 
 - Event connections over HTTP/2 stay open when nothing changes. They ended after 30 seconds.

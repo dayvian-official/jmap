@@ -7,9 +7,6 @@ package mail
 
 import (
 	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"fmt"
 
 	"github.com/dayvian-official/jmap"
 )
@@ -75,34 +72,11 @@ type Limits struct {
 	FixedTopLevel bool
 }
 
-// Set is a list in which the order does not matter. JMAP writes it as an object
-// in which every value is true.
-type Set[K ~string] map[K]bool
+// Set is a list in which the order does not matter. See [jmap.Set].
+type Set[K ~string] = jmap.Set[K]
 
 // SetOf returns a set with these members.
-func SetOf[K ~string](members ...K) Set[K] {
-	s := make(Set[K], len(members))
-	for _, m := range members {
-		s[m] = true
-	}
-	return s
-}
-
-// UnmarshalJSON implements [json.Unmarshaler].
-func (s *Set[K]) UnmarshalJSON(b []byte) error {
-	var m map[K]jsontext.Value
-	if err := json.Unmarshal(b, &m); err != nil {
-		return err
-	}
-	*s = make(Set[K], len(m))
-	for k, v := range m {
-		if v.Kind() != 't' {
-			return fmt.Errorf("the value of %q is not true", k)
-		}
-		(*s)[k] = true
-	}
-	return nil
-}
+func SetOf[K ~string](members ...K) Set[K] { return jmap.SetOf(members...) }
 
 // Errors for storage to return.
 var (

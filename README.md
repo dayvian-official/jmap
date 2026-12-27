@@ -2,7 +2,7 @@
 
 Add [JMAP](https://jmap.io) to a Go server that already has its own storage.
 
-You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages. It needs the Go standard library, and the package `mail` also needs `golang.org/x/text` for character sets.
+You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages, and for contacts it checks the cards. It needs the Go standard library, and the packages `mail` and `contacts` also need `golang.org/x/text`.
 
 **Status:** early development. The core and mail work, but no real product uses them yet, nobody outside the project has reviewed the security, and the API can still change. The public JMAP test suite passes except for one test, and the mail apps aerc and meli work with it. [docs/standards.md](docs/standards.md) lists exactly what is supported.
 
@@ -59,11 +59,15 @@ http.ListenAndServe("localhost:8080", srv)
 | `jmap.Querier` | `Query`, added with `jmap.RegisterQuery` | `Todo/query` |
 | `jmap.QueryChanger` | `QueryChanges`, optional | `Todo/queryChanges` |
 
+`jmap.RegisterCopy` adds `Todo/copy`, which needs nothing more from your storage.
+
 [examples/todo](examples/todo) is a complete server in two short files, and [examples/postgres](examples/postgres) is the same one with PostgreSQL. That one is a Go module of its own, so run it from a clone with `cd examples/postgres && go run .`.
 
 - `jmap:"server"` marks a property that only the server sets, and `jmap:"immutable"` one that cannot change after creation.
 - Use `jmap.ID` for every property that refers to another object, and a pointer for one that may be null.
 - Implement `SetDefaults` on the struct if a property does not start at its zero value.
+- Add a field `map[string]jsontext.Value` with the tag `json:",embed"` if clients may also store properties that the struct does not have.
+- `jmap.Checked` puts your own rules in front of any storage.
 - `jmap.UserFrom(ctx)` gives the signed-in person in every storage call.
 - Return `jmap.Invalid`, `jmap.ErrForbidden` or another `*jmap.Error` to refuse something. All other errors go to `Server.OnError`, and the client only sees `serverFail`.
 
@@ -86,9 +90,24 @@ mail.Register(srv, mail.Config{
 
 Try it with `go run ./examples/mail`, and sign in as `alice@example.com` with the password `demo`. That server keeps everything in memory and only delivers to its own two users.
 
+## Contacts
+
+The package [contacts](contacts) adds everything from RFC 9610: address books, and contacts as JSContact cards (RFC 9553).
+
+```go
+srv := &jmap.Server{URL: url, Authenticate: login, Blobs: blobs} // Blobs is optional, for photos
+contacts.Register(srv, contacts.Config{AddressBooks: books, Cards: cards})
+```
+
+- Your storage keeps a `contacts.AddressBook` and a `contacts.Card`. The library checks what clients send, fills in the `uid` and the dates, copies contacts with their photos to another account, and refuses a photo that is not an image.
+- Properties that the library does not know are in `Other`, at every level. Store them too, because the standard does not allow to lose them.
+- The library searches by itself, for which it loads all contacts of the account. With thousands of them, implement `jmap.Querier[contacts.Filter]`. `contacts.NewSearch` can still do the comparing.
+
+Try it with `go run ./examples/contacts`, and sign in as `alice@example.com` with the password `demo`.
+
 ## Your own methods
 
-`Server.Handle` adds a method, `Server.Wrap` changes an existing one, and `Server.Describe` sets what clients read about a capability. The package `mail` is built on these public functions too.
+`Server.Handle` adds a method, `Server.Wrap` changes an existing one, and `Server.Describe` sets what clients read about a capability. The packages `mail` and `contacts` are built on these public functions too.
 
 ## Files
 

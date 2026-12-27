@@ -21,6 +21,10 @@ import (
 // sets, and `jmap:"immutable"` one that cannot change after creation. Use a
 // pointer for a property that may be null.
 //
+// If clients may also set properties that the struct does not have, give it a
+// field of type map[string]jsontext.Value with the tag `json:",embed"`. They end
+// up there. Use [Checked] to refuse some of them.
+//
 // The store may also implement [Writer] or [Separate]. Register panics if the
 // type cannot work, so a mistake shows when the program starts.
 func Register[T any](s *Server, uri, name string, store Reader[T]) {
@@ -60,6 +64,7 @@ func Register[T any](s *Server, uri, name string, store Reader[T]) {
 	default:
 		return
 	}
+	s.objects[name] = o
 	s.methods[name+"/set"] = method{uri, o.set}
 }
 
@@ -72,6 +77,14 @@ type separateTx[T any] struct {
 func (t separateTx[T]) State() (State, error) { return t.s.State(t.ctx, t.account) }
 func (t separateTx[T]) Create(v *T) error     { return t.s.Create(t.ctx, t.account, v) }
 func (t separateTx[T]) Destroy(id ID) error   { return t.s.Destroy(t.ctx, t.account, id) }
+func (t separateTx[T]) SetDefault(id ID) (ID, error) {
+	if s, ok := t.s.(interface {
+		SetDefault(ctx context.Context, account, id ID) (ID, error)
+	}); ok {
+		return s.SetDefault(t.ctx, t.account, id)
+	}
+	return "", ErrForbidden
+}
 func (t separateTx[T]) Update(id ID, change func(*T) error) error {
 	return t.s.Update(t.ctx, t.account, id, change)
 }
@@ -104,7 +117,7 @@ func (o *objects[T]) get(ctx context.Context, c *Call) (any, error) {
 	props := in.Properties
 	if props != nil {
 		for _, p := range props {
-			if _, ok := o.props[p]; !ok {
+			if _, ok := o.props[p]; !ok && o.other == nil {
 				return nil, badArguments(fmt.Sprintf("unknown property %q", p))
 			}
 		}
@@ -322,6 +335,7 @@ func (o *objects[T]) set(ctx context.Context, c *Call) (any, error) {
 	err = o.write(ctx, a.ID, func(tx Tx[T]) error {
 		// A repeated transaction starts from nothing.
 		s = &setter[T]{o: o, c: c, tx: tx, created: map[ID]ID{}, out: setResult{AccountID: a.ID}}
+		s.standard, _ = ctx.Value(setDefaultKey{}).(ID)
 		return s.run(&in)
 	})
 	if err != nil {
@@ -351,6 +365,8 @@ type setter[T any] struct {
 	changed bool
 	out     setResult
 	answer  jsontext.Value
+
+	standard ID // to make the default, or empty
 }
 
 func (s *setter[T]) find(ref ID) (ID, bool) {
@@ -431,6 +447,9 @@ func (s *setter[T]) run(in *setArguments) (err error) {
 			s.out.Destroyed = append(s.out.Destroyed, id)
 		}
 	}
+	if err := s.setDefault(); err != nil {
+		return err
+	}
 	if s.out.NewState, err = s.tx.State(); err != nil {
 		return err
 	}
@@ -461,20 +480,34 @@ func (s *setter[T]) outcome(err error) (*Error, error) {
 }
 
 func (s *setter[T]) create(key ID, sent object) (object, error) {
+	v, err := s.o.build(sent, s.find)
+	if err != nil {
+		return nil, err
+	}
+	return s.add(key, v, sent)
+}
+
+// build makes a new object from what a client sent.
+func (o *objects[T]) build(sent object, find lookup) (*T, error) {
 	v := new(T)
 	if d, ok := any(v).(Defaulter); ok {
 		d.SetDefaults()
 	}
 	var bad []string
 	for name := range sent {
-		if s.o.props[name].server {
+		if o.props[name].server {
 			bad = append(bad, name)
 		}
 	}
-	if bad = append(bad, s.o.assign(reflect.ValueOf(v), sent, s.find)...); bad != nil {
+	if bad = append(bad, o.assign(reflect.ValueOf(v), sent, find)...); bad != nil {
 		slices.Sort(bad)
 		return nil, Invalid("", slices.Compact(bad)...)
 	}
+	return v, nil
+}
+
+// add stores a new object and returns what the client does not know yet.
+func (s *setter[T]) add(key ID, v *T, sent object) (object, error) {
 	if err := s.tx.Create(v); err != nil {
 		return nil, err
 	}
@@ -547,6 +580,11 @@ func (s *setter[T]) apply(v *T, sent object) (object, error) {
 	var bad []string
 	for name, value := range changed {
 		p, ok := s.o.props[name]
+		if !ok && s.o.other != nil {
+			expected[name] = value
+			s.o.setOther(reflect.ValueOf(v), name, value)
+			continue
+		}
 		if !ok || (p.server || p.immutable) && !same(before[name], value) {
 			bad = append(bad, name)
 			continue
