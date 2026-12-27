@@ -55,8 +55,9 @@ func isEmail(s string) bool {
 // Check reports what the standard does not allow in an event, as an
 // [*jmap.Error] of the type "invalidProperties", or nil. It does not look at the
 // calendars, or whether a time zone exists.
-func (e *Event) Check() error {
-	found := problems(e)
+func (e *Event) Check() error { return refuse(problems(e)) }
+
+func refuse(found []jsobject.Problem) error {
 	if len(found) == 0 {
 		return nil
 	}

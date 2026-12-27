@@ -4,15 +4,14 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"io"
 	"maps"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
 	"uuid"
 
 	"github.com/dayvian-official/jmap"
+	"github.com/dayvian-official/jmap/internal/storage"
 	"github.com/dayvian-official/jmap/principals"
 )
 
@@ -94,87 +93,8 @@ func sameTime(a, b *jmap.UTCDate) bool {
 	return a == b || a != nil && b != nil && a.Equal(b.Time)
 }
 
-// maxFiles is how many files one call can use.
-const maxFiles = 1000
-
-type filesKey struct{}
-
-// withFiles looks at the files that a client wants to use, before the store
-// starts a transaction.
-func (m *server) withFiles(next jmap.Handler) jmap.Handler {
-	return func(ctx context.Context, c *jmap.Call) (any, error) {
-		ids := map[jmap.ID]bool{}
-		for _, name := range []string{"create", "update"} {
-			var v any
-			if raw := c.Args[name]; raw == nil {
-				continue
-			} else if err := json.Unmarshal(raw, &v); err != nil {
-				return nil, err
-			}
-			collect(v, ids)
-		}
-		if len(ids) == 0 {
-			return next(ctx, c)
-		}
-		if len(ids) > maxFiles {
-			return nil, jmap.ErrRequestTooLarge
-		}
-		var id *jmap.ID
-		if raw := c.Args["accountId"]; raw != nil && json.Unmarshal(raw, &id) != nil {
-			return next(ctx, c) // which refuses it
-		}
-		account, err := c.Account(id)
-		if err != nil {
-			return nil, err
-		}
-		types := map[jmap.ID]string{}
-		for id := range ids {
-			kind, err := m.typeOf(ctx, account.ID, id)
-			if _, ok := errors.AsType[*jmap.Error](err); ok {
-				continue // useFiles refuses what is missing
-			} else if err != nil {
-				return nil, err
-			}
-			types[id] = kind
-		}
-		return next(context.WithValue(ctx, filesKey{}, types), c)
-	}
-}
-
-// collect finds the files in the cards and patches that a client sent.
-func collect(v any, ids map[jmap.ID]bool) {
-	switch v := v.(type) {
-	case map[string]any:
-		for name, one := range v {
-			if id, ok := one.(string); ok && (name == "blobId" || strings.HasSuffix(name, "/blobId")) {
-				ids[jmap.ID(id)] = true
-			}
-			collect(one, ids)
-		}
-	case []any:
-		for _, one := range v {
-			collect(one, ids)
-		}
-	}
-}
-
-// typeOf looks at the beginning of a file to see what it is.
-func (m *server) typeOf(ctx context.Context, account, id jmap.ID) (string, error) {
-	if m.jmap.Blobs == nil || !id.Valid() {
-		return "", jmap.ErrNotFound
-	}
-	f, err := m.jmap.Blobs.Download(ctx, account, id)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	start, err := io.ReadAll(io.LimitReader(f, 512))
-	return http.DetectContentType(start), err
-}
-
 // useFiles checks the files that are new in a card.
 func useFiles(ctx context.Context, before, after *Card) error {
-	types, _ := ctx.Value(filesKey{}).(map[jmap.ID]string)
 	known := map[jmap.ID]Media{}
 	if before != nil {
 		for _, one := range before.Media {
@@ -194,7 +114,7 @@ func useFiles(ctx context.Context, before, after *Card) error {
 			}
 			continue
 		}
-		kind, ok := types[one.BlobID]
+		kind, ok := storage.File(ctx, one.BlobID)
 		if old {
 			kind, ok = was.MediaType, true
 		}
@@ -244,7 +164,7 @@ func (m *server) prepareCopy(ctx context.Context, c jmap.Copy[Card]) error {
 			one.BlobID = copied[id]
 		} else {
 			var kind string
-			if kind, err = m.typeOf(ctx, c.To, one.BlobID); err == nil {
+			if kind, err = storage.TypeOf(ctx, m.jmap, c.To, one.BlobID); err == nil {
 				err = one.use(kind)
 			}
 		}

@@ -125,7 +125,7 @@ func Register(s *jmap.Server, c Config) {
 
 	jmap.Register(s, Capability, "ContactCard", jmap.Checked(c.Cards, m.checkCard))
 	if storage.CanWrite(c.Cards) {
-		s.Wrap("ContactCard/set", m.withFiles)
+		s.Wrap("ContactCard/set", storage.WithFiles(s))
 		jmap.RegisterCopy(s, "ContactCard", m.prepareCopy)
 	}
 	jmap.RegisterQuery(s, "ContactCard", storage.Querier(c.Cards, func(f *jmap.Filter[Filter], sort []jmap.Sort) (storage.Search[Card], error) {

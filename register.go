@@ -282,6 +282,17 @@ func WithOnlyDestroy(next Handler) Handler {
 	}
 }
 
+type destroyFirstKey struct{}
+
+// WithDestroyFirst makes a /set method destroy objects before it creates and
+// changes others. Use it with [Server.Wrap] for types where a client can replace
+// one object by another in a single call, although both cannot be there together.
+func WithDestroyFirst(next Handler) Handler {
+	return func(ctx context.Context, c *Call) (any, error) {
+		return next(context.WithValue(ctx, destroyFirstKey{}, true), c)
+	}
+}
+
 type setArguments struct {
 	AccountID *ID           `json:"accountId"`
 	IfInState *State        `json:"ifInState"`
@@ -348,6 +359,7 @@ func (o *objects[T]) set(ctx context.Context, c *Call) (any, error) {
 		s = &setter[T]{o: o, c: c, tx: tx, created: map[ID]ID{}, out: setResult{AccountID: a.ID}}
 		s.standard, _ = ctx.Value(setDefaultKey{}).(ID)
 		s.onlyDestroy = ctx.Value(onlyDestroyKey{}) != nil
+		s.first = ctx.Value(destroyFirstKey{}) != nil
 		return s.run(&in)
 	})
 	if err != nil {
@@ -380,6 +392,7 @@ type setter[T any] struct {
 
 	standard    ID // to make the default, or empty
 	onlyDestroy bool
+	first       bool // destroy before the rest
 }
 
 func (s *setter[T]) find(ref ID) (ID, bool) {
@@ -404,6 +417,11 @@ func (s *setter[T]) run(in *setArguments) (err error) {
 	}
 	if in.IfInState != nil && *in.IfInState != s.out.OldState {
 		return &Error{Type: "stateMismatch"}
+	}
+	if s.first {
+		if err := s.destroy(in.Destroy); err != nil {
+			return err
+		}
 	}
 	for _, key := range creationOrder(in.Create) {
 		made, err := s.create(key, in.Create[key])
@@ -441,8 +459,25 @@ func (s *setter[T]) run(in *setArguments) (err error) {
 			put(&s.out.Updated, id, changed)
 		}
 	}
+	if !s.first {
+		if err := s.destroy(in.Destroy); err != nil {
+			return err
+		}
+	}
+	if err := s.setDefault(); err != nil {
+		return err
+	}
+	if s.out.NewState, err = s.tx.State(); err != nil {
+		return err
+	}
+	// Encode before the commit, so a failure cannot hide a change.
+	s.answer, err = withNulls(s.out)
+	return err
+}
+
+func (s *setter[T]) destroy(ids []ID) error {
 	done := map[ID]bool{}
-	for _, key := range in.Destroy {
+	for _, key := range ids {
 		id, ok := s.target(key)
 		if !ok {
 			put(&s.out.NotDestroyed, key, ErrNotFound)
@@ -460,15 +495,7 @@ func (s *setter[T]) run(in *setArguments) (err error) {
 			s.out.Destroyed = append(s.out.Destroyed, id)
 		}
 	}
-	if err := s.setDefault(); err != nil {
-		return err
-	}
-	if s.out.NewState, err = s.tx.State(); err != nil {
-		return err
-	}
-	// Encode before the commit, so a failure cannot hide a change.
-	s.answer, err = withNulls(s.out)
-	return err
+	return nil
 }
 
 // withNulls encodes a response in which an empty list or map is null.
