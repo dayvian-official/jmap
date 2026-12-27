@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change the API.
 
+## Unreleased
+
+- `mail`: refuse to write an address with a quote that never ends, such as `"\"`. In a message it took the next address with it.
+
 ## 0.1.1 (2026-12-23)
 
 - Event connections over HTTP/2 stay open when nothing changes. They ended after 30 seconds.
