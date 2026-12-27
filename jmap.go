@@ -50,6 +50,10 @@ type User struct {
 	// Credential names what the person signed in with, such as the ID of an
 	// app password or a session. A push address belongs to one credential.
 	Credential string
+
+	// Principals says which principal the user is, by the ID of the account
+	// that has the principals. Only package principals uses it.
+	Principals map[ID]ID
 }
 
 // Account is a collection of objects that the user may open.
@@ -61,6 +65,21 @@ type Account struct {
 	// Capabilities limits what the account can be used for. Nil means
 	// everything that is registered.
 	Capabilities []string
+
+	// Unlisted leaves the account out of the session and of notifications,
+	// but methods can still use it. RFC 9670 asks for this when an account of
+	// someone else has nothing that the user subscribes to.
+	Unlisted bool
+
+	// Owner is the principal that the account belongs to, if there is one.
+	// Only package principals uses it.
+	Owner Principal
+}
+
+// Principal names someone or something that data can be shared with.
+type Principal struct {
+	Account ID // that has the principals
+	ID      ID
 }
 
 func (a Account) supports(capability string) bool {

@@ -271,6 +271,17 @@ func WithUpdatedProperties(next Handler) Handler {
 	}
 }
 
+type onlyDestroyKey struct{}
+
+// WithOnlyDestroy makes a /set method refuse everything but destroying objects,
+// with the error "forbidden". Use it with [Server.Wrap] for types that only the
+// server creates, such as notifications.
+func WithOnlyDestroy(next Handler) Handler {
+	return func(ctx context.Context, c *Call) (any, error) {
+		return next(context.WithValue(ctx, onlyDestroyKey{}, true), c)
+	}
+}
+
 type setArguments struct {
 	AccountID *ID           `json:"accountId"`
 	IfInState *State        `json:"ifInState"`
@@ -336,6 +347,7 @@ func (o *objects[T]) set(ctx context.Context, c *Call) (any, error) {
 		// A repeated transaction starts from nothing.
 		s = &setter[T]{o: o, c: c, tx: tx, created: map[ID]ID{}, out: setResult{AccountID: a.ID}}
 		s.standard, _ = ctx.Value(setDefaultKey{}).(ID)
+		s.onlyDestroy = ctx.Value(onlyDestroyKey{}) != nil
 		return s.run(&in)
 	})
 	if err != nil {
@@ -366,7 +378,8 @@ type setter[T any] struct {
 	out     setResult
 	answer  jsontext.Value
 
-	standard ID // to make the default, or empty
+	standard    ID // to make the default, or empty
+	onlyDestroy bool
 }
 
 func (s *setter[T]) find(ref ID) (ID, bool) {
@@ -480,6 +493,9 @@ func (s *setter[T]) outcome(err error) (*Error, error) {
 }
 
 func (s *setter[T]) create(key ID, sent object) (object, error) {
+	if s.onlyDestroy {
+		return nil, ErrForbidden
+	}
 	v, err := s.o.build(sent, s.find)
 	if err != nil {
 		return nil, err
@@ -525,6 +541,9 @@ func (s *setter[T]) add(key ID, v *T, sent object) (object, error) {
 
 // update returns what the client does not know yet, or nil.
 func (s *setter[T]) update(id ID, sent object) (*object, error) {
+	if s.onlyDestroy {
+		return nil, ErrForbidden
+	}
 	var v *T
 	var expected object
 	var refused error

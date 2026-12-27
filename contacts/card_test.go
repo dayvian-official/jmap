@@ -168,7 +168,10 @@ func TestSharing(t *testing.T) {
 		{mine, jmap.Shares[Rights]{"p": {MayWrite: true}}, jmap.Shares[Rights]{"p": write}, true}, // had it already
 		{mine, jmap.Shares[Rights]{"p": write}, nil, true},
 	} {
-		if err := checkSharing(x.mine, x.before, x.after); (err == nil) != x.ok {
+		before := AddressBook{Name: "x", MyRights: x.mine, ShareWith: x.before}
+		after := before
+		after.ShareWith = x.after
+		if err := (&server{}).checkBook(t.Context(), "a", &before, &after); (err == nil) != x.ok {
 			t.Errorf("%+v: %v", x, err)
 		}
 	}

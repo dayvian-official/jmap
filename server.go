@@ -53,6 +53,7 @@ type Server struct {
 	methods      map[string]method
 	objects      map[string]any // the *objects of each type that clients can change
 	caps         map[string]capability
+	perUser      map[string]func(User, Account) any
 	types        []objectType
 	mux          *http.ServeMux
 	eventGap     time.Duration
@@ -138,6 +139,7 @@ func (s *Server) init() {
 	}
 	s.caps = map[string]capability{CoreCapability: {}}
 	s.objects = map[string]any{}
+	s.perUser = map[string]func(User, Account) any{}
 	s.methods = map[string]method{"Core/echo": {CoreCapability, echo}, "Blob/copy": {CoreCapability, copyBlobs}}
 }
 
@@ -178,18 +180,19 @@ func (s *Server) report(r *http.Request, method string, err error) {
 }
 
 type session struct {
-	Capabilities    map[string]any        `json:"capabilities"`
-	Accounts        map[ID]sessionAccount `json:"accounts"`
-	PrimaryAccounts map[string]ID         `json:"primaryAccounts"`
-	Username        string                `json:"username"`
-	APIURL          string                `json:"apiUrl"`
-	DownloadURL     string                `json:"downloadUrl"`
-	UploadURL       string                `json:"uploadUrl"`
-	EventSourceURL  string                `json:"eventSourceUrl"`
-	State           string                `json:"state"`
+	Capabilities    map[string]any     `json:"capabilities"`
+	Accounts        map[ID]AccountInfo `json:"accounts"`
+	PrimaryAccounts map[string]ID      `json:"primaryAccounts"`
+	Username        string             `json:"username"`
+	APIURL          string             `json:"apiUrl"`
+	DownloadURL     string             `json:"downloadUrl"`
+	UploadURL       string             `json:"uploadUrl"`
+	EventSourceURL  string             `json:"eventSourceUrl"`
+	State           string             `json:"state"`
 }
 
-type sessionAccount struct {
+// AccountInfo is what clients read about an account. See [Server.AccountInfo].
+type AccountInfo struct {
 	Name         string         `json:"name"`
 	IsPersonal   bool           `json:"isPersonal"`
 	IsReadOnly   bool           `json:"isReadOnly"`
@@ -210,7 +213,7 @@ type coreCapability struct {
 func (s *Server) session(u User) session {
 	out := session{
 		Capabilities:    map[string]any{},
-		Accounts:        map[ID]sessionAccount{},
+		Accounts:        map[ID]AccountInfo{},
 		PrimaryAccounts: map[string]ID{},
 		Username:        u.Name,
 		APIURL:          s.URL + "/jmap/api",
@@ -236,23 +239,24 @@ func (s *Server) session(u User) session {
 	able := map[string]int{} // the number of accounts with a capability
 	for _, a := range u.Accounts {
 		for c := range s.caps {
-			if a.supports(c) {
+			if !a.Unlisted && a.supports(c) {
 				able[c]++
 			}
 		}
 	}
 	for _, a := range u.Accounts {
-		caps := map[string]any{}
-		for c, info := range s.caps {
+		if a.Unlisted {
+			continue
+		}
+		out.Accounts[a.ID] = s.AccountInfo(u, a)
+		for c := range s.caps {
 			if c == CoreCapability || c == vapidCapability || !a.supports(c) {
 				continue
 			}
-			caps[c] = info.of(a)
 			if _, ok := out.PrimaryAccounts[c]; !ok && (a.Personal || able[c] == 1) {
 				out.PrimaryAccounts[c] = a.ID
 			}
 		}
-		out.Accounts[a.ID] = sessionAccount{a.Name, a.Personal, a.ReadOnly, caps}
 	}
 	b, err := json.Marshal(out, json.Deterministic(true))
 	if err != nil {
@@ -261,6 +265,26 @@ func (s *Server) session(u User) session {
 	sum := sha256.Sum256(b)
 	out.State = hex.EncodeToString(sum[:8])
 	return out
+}
+
+// AccountInfo describes an account of a user as the session does. Use it for
+// properties that contain accounts, once the server is running.
+func (s *Server) AccountInfo(u User, a Account) AccountInfo {
+	caps := map[string]any{}
+	for c, info := range s.caps {
+		if c != CoreCapability && c != vapidCapability && a.supports(c) {
+			caps[c] = info.of(a)
+		}
+	}
+	for c, describe := range s.perUser {
+		if _, ok := s.caps[c]; ok && !a.supports(c) {
+			continue
+		}
+		if v := describe(u, a); v != nil {
+			caps[c] = v
+		}
+	}
+	return AccountInfo{a.Name, a.Personal, a.ReadOnly, caps}
 }
 
 func (s *Server) serveSession(w http.ResponseWriter, _ *http.Request, u User) {

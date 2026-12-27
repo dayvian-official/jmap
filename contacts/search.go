@@ -2,14 +2,11 @@ package contacts
 
 import (
 	"cmp"
-	"context"
 	"slices"
 	"strings"
-	"unicode"
-
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/dayvian-official/jmap"
+	"github.com/dayvian-official/jmap/internal/storage"
 )
 
 // Filter has the conditions of RFC 9610, section 3.3.1. A text is split with
@@ -91,7 +88,7 @@ func prepare(f *jmap.Filter[Filter], left *int) (*jmap.Filter[condition], error)
 			if *left--; *left < 0 {
 				return nil, jmap.ErrUnsupportedFilter
 			}
-			out.Condition.words[part] = append(out.Condition.words[part], fold(word))
+			out.Condition.words[part] = append(out.Condition.words[part], storage.Fold(word))
 		}
 	}
 	for i := range f.Conditions {
@@ -164,16 +161,6 @@ func (f condition) match(c *Card, texts map[string]string) bool {
 	return true
 }
 
-// fold takes away capitals and accents.
-func fold(s string) string {
-	return strings.ToLower(strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
-			return -1
-		}
-		return r
-	}, norm.NFD.String(s)))
-}
-
 func sortKey(c *Card, property string) string {
 	date := func(d *jmap.UTCDate) string {
 		if d == nil {
@@ -190,7 +177,7 @@ func sortKey(c *Card, property string) string {
 	if c.Name != nil {
 		for _, part := range c.Name.Components {
 			if "name/"+part.Kind == property {
-				return fold(part.Value)
+				return storage.Fold(part.Value)
 			}
 		}
 	}
@@ -251,52 +238,9 @@ func textsOf(c *Card) map[string]string {
 	out := map[string]string{}
 	var all []string
 	for part, texts := range parts {
-		out[part] = fold(strings.Join(texts, "\n"))
+		out[part] = storage.Fold(strings.Join(texts, "\n"))
 		all = append(all, out[part])
 	}
 	out[""] = strings.Join(all, "\n")
 	return out
-}
-
-// searcher searches for storage that cannot do it.
-type searcher struct{ cards jmap.Reader[Card] }
-
-func (s searcher) list(ctx context.Context, account jmap.ID, filter *jmap.Filter[Filter], sort []jmap.Sort) ([]jmap.ID, jmap.State, error) {
-	search, err := NewSearch(filter, sort)
-	if err != nil {
-		return nil, "", err
-	}
-	all, state, err := s.cards.Get(ctx, account, nil, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	for i := range all {
-		search.Add(&all[i])
-	}
-	return search.IDs(), state, nil
-}
-
-func (s searcher) Query(ctx context.Context, account jmap.ID, q jmap.Query[Filter]) (jmap.Result, error) {
-	ids, state, err := s.list(ctx, account, q.Filter, q.Sort)
-	if err != nil {
-		return jmap.Result{}, err
-	}
-	r, err := q.Page(ids, state)
-	r.Changes = true
-	return r, err
-}
-
-func (s searcher) QueryChanges(ctx context.Context, account jmap.ID, q jmap.Since[Filter]) (jmap.Delta, error) {
-	ids, state, err := s.list(ctx, account, q.Filter, q.Sort)
-	if err != nil {
-		return jmap.Delta{}, err
-	}
-	ch, err := s.cards.Changes(ctx, account, q.State, max(q.Max, 1))
-	if err != nil {
-		return jmap.Delta{}, err
-	}
-	if ch.New != state && !ch.More {
-		return jmap.Delta{}, jmap.ErrCannotCalculateChanges // something changed in between
-	}
-	return q.Delta(ids, ch)
 }

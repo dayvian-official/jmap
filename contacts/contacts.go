@@ -10,6 +10,7 @@ import (
 	"context"
 
 	"github.com/dayvian-official/jmap"
+	"github.com/dayvian-official/jmap/internal/storage"
 )
 
 // Capability is the capability of RFC 9610.
@@ -79,12 +80,6 @@ type Rights struct {
 // AllRights is what someone may do with their own address books.
 var AllRights = Rights{true, true, true, true}
 
-// beyond reports whether r has a right that is neither in a nor in b.
-func (r Rights) beyond(a, b Rights) bool {
-	return r.MayRead && !a.MayRead && !b.MayRead || r.MayWrite && !a.MayWrite && !b.MayWrite ||
-		r.MayShare && !a.MayShare && !b.MayShare || r.MayDelete && !a.MayDelete && !b.MayDelete
-}
-
 // ErrHasContents refuses to destroy an address book with cards in it.
 var ErrHasContents = &jmap.Error{Type: "addressBookHasContents"}
 
@@ -112,7 +107,7 @@ func Register(s *jmap.Server, c Config) {
 	m := &server{c, s}
 
 	jmap.Register(s, Capability, "AddressBook", jmap.Checked(c.AddressBooks, m.checkBook))
-	if canWrite(c.AddressBooks) {
+	if storage.CanWrite(c.AddressBooks) {
 		s.Wrap("AddressBook/set", jmap.WithSetDefault)
 		s.Wrap("AddressBook/set", func(next jmap.Handler) jmap.Handler {
 			return func(ctx context.Context, c *jmap.Call) (any, error) {
@@ -129,15 +124,13 @@ func Register(s *jmap.Server, c Config) {
 	}
 
 	jmap.Register(s, Capability, "ContactCard", jmap.Checked(c.Cards, m.checkCard))
-	if canWrite(c.Cards) {
+	if storage.CanWrite(c.Cards) {
 		s.Wrap("ContactCard/set", m.withFiles)
 		jmap.RegisterCopy(s, "ContactCard", m.prepareCopy)
 	}
-	querier, ok := c.Cards.(jmap.Querier[Filter])
-	if !ok {
-		querier = searcher{c.Cards}
-	}
-	jmap.RegisterQuery(s, "ContactCard", querier)
+	jmap.RegisterQuery(s, "ContactCard", storage.Querier(c.Cards, func(f *jmap.Filter[Filter], sort []jmap.Sort) (storage.Search[Card], error) {
+		return NewSearch(f, sort)
+	}))
 
 	s.Describe(Capability, nil, func(a jmap.Account) any {
 		var most *int
@@ -146,15 +139,9 @@ func Register(s *jmap.Server, c Config) {
 		}
 		return map[string]any{
 			"maxAddressBooksPerCard": most,
-			"mayCreateAddressBook":   canWrite(c.AddressBooks) && !a.ReadOnly && !c.Limits.FixedAddressBooks,
+			"mayCreateAddressBook":   storage.CanWrite(c.AddressBooks) && !a.ReadOnly && !c.Limits.FixedAddressBooks,
 		}
 	})
-}
-
-func canWrite[T any](store jmap.Reader[T]) bool {
-	_, writer := store.(jmap.Writer[T])
-	_, separate := store.(jmap.Separate[T])
-	return writer || separate
 }
 
 // server holds what the methods need.
