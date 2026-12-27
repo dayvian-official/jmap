@@ -497,6 +497,30 @@ func FuzzBuild(f *testing.F) {
 	})
 }
 
+// An address with a quote that never ends would take the next address with it.
+func TestOpenQuote(t *testing.T) {
+	for email, ok := range map[string]bool{
+		`"\"`:      false,
+		`"a\"`:     false,
+		`"a`:       false,
+		`"`:        false,
+		`"a\\"@x`:  true,
+		`"a\"b"@x`: true,
+		`"a, b"@x`: true,
+		`"a"@x`:    true,
+	} {
+		text, err := formatAddresses([]Address{{Email: email}, {Email: "bob@example.com"}})
+		if (err == nil) != ok {
+			t.Errorf("%s: %q %v", email, text, err)
+		}
+		if err == nil {
+			if got := parseAddresses(text); len(got) != 2 || got[0].Email != email || got[1].Email != "bob@example.com" {
+				t.Errorf("%s became %+v", email, got)
+			}
+		}
+	}
+}
+
 func anything(int) bool { return true }
 
 // TestCostOfHostileMail has input that was once slow or large. The time limits

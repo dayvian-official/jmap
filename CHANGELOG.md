@@ -7,6 +7,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `contacts`: RFC 9610, with address books, cards (RFC 9553), search and copying.
 - `jmap`: `RegisterCopy`, `Checked`, `WithSetDefault`, `Server.CopyBlob`, `Shares`, and types that keep properties they do not know.
 - `Set`, `SetOf` and `Words` moved from `mail` to `jmap`. The old names still work.
+- `mail`: refuse to write an address with a quote that never ends, such as `"\"`. In a message it took the next address with it.
 
 ## 0.1.1 (2026-12-23)
 
