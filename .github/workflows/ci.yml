@@ -29,6 +29,8 @@ jobs:
       - run: go test -run '^$' -fuzz FuzzParse -fuzztime 30s ./mail
       - run: go test -run '^$' -fuzz FuzzBuild -fuzztime 30s ./mail
       - run: go test -run '^$' -fuzz FuzzCard -fuzztime 30s ./contacts
+      - run: go test -run '^$' -fuzz FuzzEvent -fuzztime 30s ./calendars
+      - run: go test -run '^$' -fuzz FuzzRule -fuzztime 30s ./calendars
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
   conformance:
     runs-on: ubuntu-latest

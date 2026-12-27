@@ -114,6 +114,26 @@ There is no public test suite for this either. The tests are in [principals](../
 - A time zone is not looked up in a list.
 - Searching ignores capitals and accents.
 
+## Calendars
+
+**These standards are drafts.** The package [calendars](../calendars) follows draft-ietf-jmap-calendars-36 and draft-ietf-calext-jscalendarbis-25, and changes when they do. For now it only has the events themselves, without methods for clients.
+
+| Part | Status |
+|---|---|
+| JSCalendar events, version 2.0 | Every property is checked, also on dates that differ from their series |
+| Rules for repeating | Yes, for the Gregorian calendar. The tests have the examples of RFC 5545 |
+| Dates that differ, are added or are taken away | Yes |
+| Time zones | From the IANA database of the computer, or `time/tzdata` |
+| Groups, and version 1.0 | No |
+
+**Known differences**
+
+- An empty text, `false` or 0 counts as a property that is not there.
+- A rule with another calendar, such as `"rscale": "hebrew"`, is kept, but its dates cannot be calculated.
+- A second 60 never matches, because Go has no leap seconds.
+- Calculating the dates of one rule stops with `cannotCalculateOccurrences` after about a million steps.
+- All dates that differ from one series together can have 20 MB, counted with a copy of the event for each.
+
 ## Other standards
 
 - **RFC 8291**, encrypted push: yes, tested with the example in the RFC.
