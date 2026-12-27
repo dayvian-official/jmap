@@ -22,7 +22,9 @@ import (
 type UIDTx interface {
 	// SameUID returns the events of the account with this UID, as they are in
 	// the transaction. There is more than one if someone is only invited to
-	// some dates of a series.
+	// some dates of a series. Storage that has its own rule for this, such as one
+	// for each calendar, returns nothing and refuses the event itself, with
+	// [ErrDuplicate].
 	SameUID(uid string) ([]Event, error)
 }
 
@@ -667,7 +669,9 @@ func (t tx) finish(before, e *Event) error {
 	if !t.a.own && !isPublic(e) {
 		return jmap.Invalid("only events in calendars of your own can be private", "privacy")
 	}
-	t.a.organize(before, e)
+	if err := t.a.organize(before, e); err != nil {
+		return err
+	}
 	var err error
 	if e.IsOrigin, err = t.a.local(e); err != nil {
 		return err
@@ -698,7 +702,7 @@ func (t tx) finish(before, e *Event) error {
 }
 
 // organize gives an event with participants an address for their answers.
-func (a *access) organize(before, e *Event) {
+func (a *access) organize(before, e *Event) error {
 	addresses := func(e *Event) bool {
 		for _, p := range e.Participants {
 			if p.CalendarAddress != "" {
@@ -712,17 +716,23 @@ func (a *access) organize(before, e *Event) {
 		for _, id := range sorted(e.Participants) {
 			if p := e.Participants[id]; p.IsOwner && a.isMe(p) {
 				e.OrganizerCalendarAddress = p.CalendarAddress
-				return
+				return nil
 			}
 		}
-		for i, one := range a.identities {
-			if i == 0 || one.IsDefault {
-				e.OrganizerCalendarAddress = one.CalendarAddress
+		// The default one, or else one that gets the answers for these calendars.
+		first := ""
+		for _, one := range slices.SortedStableFunc(slices.Values(a.identities), func(x, y ParticipantIdentity) int { return btoi(y.IsDefault) - btoi(x.IsDefault) }) {
+			first = cmp.Or(first, one.CalendarAddress)
+			e.OrganizerCalendarAddress = one.CalendarAddress
+			if ok, err := a.local(e); err != nil || ok {
+				return err
 			}
 		}
+		e.OrganizerCalendarAddress = first
 	case !has && before != nil && addresses(before) && e.OrganizerCalendarAddress == before.OrganizerCalendarAddress:
 		e.OrganizerCalendarAddress = "" // it is about nobody
 	}
+	return nil
 }
 
 func (t tx) check(before, e *Event) error {
@@ -908,7 +918,7 @@ func ErrDuplicate(existing jmap.ID) error {
 
 // prepareCopy gives the other account its own files.
 func (m *server) prepareCopy(ctx context.Context, c jmap.Copy[Event]) error {
-	if !isOwn(ctx, c.From) && !isPublic(c.Original) {
+	if !m.own(ctx, c.From) && !isPublic(c.Original) {
 		return jmap.ErrForbidden
 	}
 	original := map[jmap.ID]bool{}

@@ -13,7 +13,7 @@ import (
 )
 
 // Finder is an optional addition to Events, so that a search in some days does
-// not load everything.
+// not load everything. Every search uses it then.
 type Finder interface {
 	// Find returns at least the events of the account that start before one
 	// moment and end after another. An event that repeats counts from the start
@@ -237,7 +237,7 @@ func btoi(b bool) int {
 func (q querier) load(ctx context.Context, account jmap.ID, f *jmap.Filter[condition]) ([]Event, jmap.State, error) {
 	finder, ok := q.store.(Finder)
 	after, before := span(f)
-	if !ok || after.IsZero() && before.IsZero() {
+	if !ok {
 		return q.Get(ctx, account, nil, nil)
 	}
 	// A day more on both sides, for events without a time zone.

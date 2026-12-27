@@ -299,10 +299,10 @@ func newFixture(t *testing.T, separate bool, limits Limits, change ...func(*Conf
 	if separate {
 		events = apart{eventStore{s}}
 	}
-	config := Config{Calendars: calendarStore{s}, Identities: identityStore{s}, Events: events, Notifications: noteStore{s}, Limits: limits, IsLocal: func(_ context.Context, account jmap.ID, address string) (bool, error) {
+	config := Config{Calendars: calendarStore{s}, Identities: identityStore{s}, Events: events, Notifications: noteStore{s}, Limits: limits, IsLocal: func(_ context.Context, account jmap.ID, e *Event) (bool, error) {
 		for _, name := range []string{"ann", "bob"} {
 			if account != "bob" || name == "bob" {
-				if a := strings.ToLower(address); a == "mailto:"+name+"@example.com" || a == "mailto:other-"+name+"@example.com" {
+				if a := strings.ToLower(e.OrganizerCalendarAddress); a == "mailto:"+name+"@example.com" || a == "mailto:other-"+name+"@example.com" {
 					return true, nil
 				}
 			}

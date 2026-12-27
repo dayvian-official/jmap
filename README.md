@@ -114,7 +114,7 @@ The package [calendars](calendars) adds calendars and events that can repeat, as
 calendars.Register(srv, calendars.Config{Calendars: lists, Identities: identities, Events: events, IsLocal: isLocal})
 ```
 
-- Your storage keeps a `calendars.Calendar` and a `calendars.Event`, and says which addresses belong to the account. The library checks what clients send, and works with single dates of a series.
+- Your storage keeps a `calendars.Calendar` and a `calendars.Event`, and says for which events the answers come to the account. The library checks what clients send, and works with single dates of a series.
 - For a shared calendar, storage returns every event as a whole. The library leaves out what someone may not see, and refuses what they may not change. `Event.TakePersonal` splits off what each user has for themselves, such as alerts.
 - `Event.Occurrences` gives the dates of an event in a period, and `Event.Instance` one of them as an event of its own.
 - The library searches by itself. With thousands of events, implement `calendars.Finder`, so that it only loads those in some days.

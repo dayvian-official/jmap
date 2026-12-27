@@ -20,7 +20,7 @@ type access struct {
 	m          *server
 	ctx        context.Context
 	account    jmap.ID
-	own        bool // the account is theirs
+	own        bool // they may see private events
 	calendars  map[jmap.ID]*Calendar
 	identities []ParticipantIdentity
 	me         map[string]bool // their addresses
@@ -52,7 +52,7 @@ func (m *server) access(ctx context.Context, account jmap.ID) (*access, error) {
 	if a, ok := ctx.Value(accessKey{}).(*access); ok && a.account == account {
 		return a, nil
 	}
-	a := &access{m: m, ctx: ctx, account: account, own: isOwn(ctx, account), calendars: map[jmap.ID]*Calendar{}, me: map[string]bool{}}
+	a := &access{m: m, ctx: ctx, account: account, own: m.own(ctx, account), calendars: map[jmap.ID]*Calendar{}, me: map[string]bool{}}
 	all, _, err := m.Calendars.Get(ctx, account, nil, nil)
 	if err != nil {
 		return nil, err
@@ -93,7 +93,7 @@ func (a *access) local(e *Event) (bool, error) {
 	if e.OrganizerCalendarAddress == "" {
 		return true, nil
 	}
-	return a.m.IsLocal(a.ctx, a.account, e.OrganizerCalendarAddress)
+	return a.m.IsLocal(a.ctx, a.account, e)
 }
 
 // in reports whether the user has a right in every calendar of the event.
@@ -399,7 +399,7 @@ func (a *access) fit(ctx context.Context, e *Event, properties []string) error {
 
 func (v view) Changes(ctx context.Context, account jmap.ID, since jmap.State, max int) (jmap.Changes, error) {
 	out, err := v.store.Changes(ctx, account, since, max)
-	if err != nil || isOwn(ctx, account) || len(out.Created)+len(out.Updated) == 0 {
+	if err != nil || v.m.own(ctx, account) || len(out.Created)+len(out.Updated) == 0 {
 		return out, err
 	}
 	// An event that the user may not see is one that does not exist.
