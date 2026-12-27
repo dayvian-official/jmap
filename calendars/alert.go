@@ -92,7 +92,7 @@ func (e *Event) DueAlerts(calendars []Calendar, zone *time.Location, from, until
 	}
 	count := 0
 	base := e.alerts(mine)
-	err = e.each(zone, first, last, func(o Occurrence) error {
+	err = e.each(zone, first, last, nil, func(o Occurrence) error {
 		if count++; count > maxFound {
 			return ErrCannotExpand
 		}
@@ -167,7 +167,7 @@ func (e *Event) nearest(zone *time.Location, at time.Time) (LocalTime, error) {
 	best, distance := e.Start, time.Duration(-1)
 	for _, days := range []int{2, 40, 400} {
 		count := 0
-		err := e.each(zone, at.AddDate(0, 0, -days), at.AddDate(0, 0, days), func(o Occurrence) error {
+		err := e.each(zone, at.AddDate(0, 0, -days), at.AddDate(0, 0, days), nil, func(o Occurrence) error {
 			if count++; count > maxFound {
 				return ErrCannotExpand
 			}

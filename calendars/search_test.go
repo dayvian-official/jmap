@@ -95,6 +95,16 @@ func TestSearch(t *testing.T) {
 	})
 }
 
+// Many series that are hard to calculate do not keep the server busy for long.
+func TestSearchLimit(t *testing.T) {
+	f := newFixture(t, false, Limits{})
+	for range 10 {
+		f.put(`"calendarIds": {"home": true}, "start": "2026-01-01T00:00:00", "recurrenceRule": {"frequency": "hourly", "interval": 25, "byMonth": ["2"], "byMonthDay": [30]}`)
+	}
+	f.call("ann", "CalendarEvent/query", `"filter": {"after": "2027-01-01T00:00:00"}`, `"cannotCalculateOccurrences"`)
+	f.call("ann", "CalendarEvent/query", `"filter": {"title": "x"}`, `"ids":[]`)
+}
+
 func TestNotifications(t *testing.T) {
 	f := newFixture(t, false, Limits{})
 	at := func(day int) jmap.UTCDate { return jmap.UTCDate{Time: time.Date(2026, 1, day, 0, 0, 0, 0, time.UTC)} }

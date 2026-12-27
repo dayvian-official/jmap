@@ -42,11 +42,15 @@ type Filter struct {
 const (
 	maxWords = 100    // in one search
 	maxFound = 10_000 // single dates in one search
+
+	// maxSearch is like maxWork, for all events in one search.
+	maxSearch = 5 * maxWork
 )
 
 type queryOptions struct {
 	expand bool // single dates instead of series
 	zone   *time.Location
+	work   *int // what is left of maxSearch
 }
 
 type queryOptionsKey struct{}
@@ -142,6 +146,7 @@ type querier struct{ view }
 
 func (q querier) list(ctx context.Context, account jmap.ID, filter *jmap.Filter[Filter], sort []jmap.Sort) ([]jmap.ID, jmap.State, error) {
 	o, _ := ctx.Value(queryOptionsKey{}).(queryOptions)
+	o.work = new(maxSearch)
 	for _, by := range sort {
 		if !slices.Contains([]string{"id", "uid", "start", "created", "updated"}, by.Property) {
 			return nil, "", jmap.ErrUnsupportedSort
@@ -167,6 +172,9 @@ func (q querier) list(ctx context.Context, account jmap.ID, filter *jmap.Filter[
 	var found []match
 	for i := range events {
 		e := &events[i]
+		if *o.work <= 0 {
+			return nil, "", &jmap.Error{Type: ErrCannotExpand.Type, Description: "the dates of all events together are too much work"}
+		}
 		if o.expand {
 			if found, err = o.dates(e, f.Condition, found); err != nil {
 				return nil, "", err
@@ -276,7 +284,7 @@ func (o queryOptions) dates(e *Event, c condition, found []match) ([]match, erro
 	if err != nil {
 		return nil, err
 	}
-	err = e.each(o.zone, c.after, c.before, func(at Occurrence) error {
+	err = e.each(o.zone, c.after, c.before, o.work, func(at Occurrence) error {
 		text, id := base, e.ID
 		if e.Repeats() {
 			id = dateID(e.ID, at.ID)
@@ -338,7 +346,7 @@ func (o queryOptions) match(e *Event, c condition, texts *texts) (bool, error) {
 		if !one.on {
 			continue
 		}
-		err := e.each(o.zone, one.after, one.before, func(Occurrence) error { return errFound })
+		err := e.each(o.zone, one.after, one.before, o.work, func(Occurrence) error { return errFound })
 		// A series that nobody can calculate must not be lost, and must not stop
 		// the search either.
 		if errors.Is(err, errFound) || errors.Is(err, ErrCannotExpand) {

@@ -35,6 +35,11 @@ var weekdays = []string{"su", "mo", "tu", "we", "th", "fr", "sa"} // as time.Wee
 //
 // It ends with an error if the rule cannot be calculated.
 func (r *RecurrenceRule) Dates(start, from LocalTime) iter.Seq2[LocalTime, error] {
+	return r.walk(start, from, nil)
+}
+
+// walk is Dates, and takes the work from what is left for several rules together.
+func (r *RecurrenceRule) walk(start, from LocalTime, budget *int) iter.Seq2[LocalTime, error] {
 	return func(yield func(LocalTime, error) bool) {
 		first, ok := start.clock()
 		if !ok || r.RScale != "" && r.RScale != "gregorian" {
@@ -49,6 +54,11 @@ func (r *RecurrenceRule) Dates(start, from LocalTime) iter.Seq2[LocalTime, error
 			return
 		}
 		w := newWalker(r, first)
+		if budget != nil {
+			w.work = min(w.work, *budget)
+			before := w.work
+			defer func() { *budget -= before - w.work }()
+		}
 		if r.Count == nil {
 			if t, ok := from.clock(); ok {
 				w.skipTo(t)
