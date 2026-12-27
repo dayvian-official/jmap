@@ -1,5 +1,11 @@
-// Package calendars has the events of JMAP for calendars: JSCalendar events that
-// can repeat, in the time zones of the IANA database.
+// Package calendars adds JMAP for calendars to a server of package jmap. The
+// events are JSCalendar events, which can repeat, in the time zones of the IANA
+// database.
+//
+// Your storage keeps calendars and events. The package checks everything that
+// clients send, works with single dates of a series, and decides what someone may
+// see and change in a calendar that is shared with them. See [Config] for what it
+// needs.
 //
 // These standards are not final yet. The package follows
 // draft-ietf-jmap-calendars-36 and draft-ietf-calext-jscalendarbis-25, and will
@@ -25,6 +31,15 @@ type Patch map[string]jsontext.Value
 // additions of JMAP.
 //
 // An empty text, false or 0 is the same as a property that is not there.
+//
+// Storage must keep to these rules:
+//
+//   - Keep all properties, also those in Other. BaseEventID and IsOrigin are not
+//     needed.
+//   - What is in [Personal] is different for each user.
+//   - An ID does not end in "_" and a date, such as "_20260105T090000". The
+//     package uses that for one date of a series.
+//   - If a message from an organizer changes an event, Privacy stays as it is.
 type Event struct {
 	ID               jmap.ID           `json:"id"`
 	BaseEventID      *jmap.ID          `json:"baseEventId,omitzero" jmap:"server"` // for one date of a series
@@ -35,6 +50,11 @@ type Event struct {
 	MayInviteSelf    bool              `json:"mayInviteSelf,omitzero"`
 	MayInviteOthers  bool              `json:"mayInviteOthers,omitzero"`
 	HideAttendees    bool              `json:"hideAttendees,omitzero"`
+
+	// UTCStart and UTCEnd are only for clients that cannot work with time
+	// zones. Storage never sees them.
+	UTCStart *jmap.UTCDate `json:"utcStart,omitzero"`
+	UTCEnd   *jmap.UTCDate `json:"utcEnd,omitzero"`
 
 	Type      string              `json:"@type"`   // always "Event"
 	Version   string              `json:"version"` // always "2.0"

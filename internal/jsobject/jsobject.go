@@ -118,6 +118,10 @@ func (c *checker) value(v reflect.Value, path []string, r rules) {
 		// An object that is there but empty is checked too.
 		if isObject(v.Type().Elem()) {
 			c.object(v.Elem(), path)
+		} else if v.Elem().Kind() == reflect.String {
+			if text := r.text(v.Elem().String()); text != "" {
+				c.add(path, text)
+			}
 		}
 	case reflect.Struct:
 		if isObject(v.Type()) {
