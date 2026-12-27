@@ -116,7 +116,7 @@ There is no public test suite for this either. The tests are in [principals](../
 
 ## Calendars
 
-**These standards are drafts.** The package [calendars](../calendars) follows draft-ietf-jmap-calendars-36 and draft-ietf-calext-jscalendarbis-25, and changes when they do. There are no free and busy times yet.
+**These standards are drafts.** The package [calendars](../calendars) follows draft-ietf-jmap-calendars-36 and draft-ietf-calext-jscalendarbis-25, and changes when they do.
 
 | Part | Status |
 |---|---|
@@ -131,7 +131,10 @@ There is no public test suite for this either. The tests are in [principals](../
 | Messages to participants | Your storage sends them, see `SendMessages` |
 | Searching, also for single dates of a series | Yes, in all events, or in those that storage finds for some days |
 | Notifications about changes by others | Yes, `CalendarEventNotification` |
-| `CalendarEvent/parse`, `Principal/getAvailability`, push messages for alerts | Not yet |
+| `Principal/getAvailability` | Yes, if the application gives the calendars and events of the principal |
+| Alerts | `Event.DueAlerts` calculates them, also the default ones. The application decides when to look and sends the emails |
+| `CalendarAlert` messages | Yes, with `Server.Announce` and `Server.DeliverMessage` |
+| `CalendarEvent/parse` | Yes, if the application reads the iCalendar file |
 
 **Known differences**
 
@@ -140,6 +143,7 @@ There is no public test suite for this either. The tests are in [principals](../
 - A second 60 never matches, because Go has no leap seconds.
 - Calculating the dates of one rule stops with `cannotCalculateOccurrences` after about a million steps.
 - A search for single dates stops with `cannotCalculateOccurrences` if there are more than 10,000, or if one event is too much work. The error names that event. Other searches count such an event as a match.
+- An open connection does not repeat an alert that a client missed. Clients should also calculate them.
 - If events with the same UID get another `privacy` in one call, and one of them is refused for another reason, the others still change.
 - `CalendarEvent/changes` lists an event that became secret as destroyed. It does so again when the owner changes it later.
 - All dates that differ from one series together can have 20 MB, counted with a copy of the event for each.

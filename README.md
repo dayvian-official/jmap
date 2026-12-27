@@ -118,6 +118,8 @@ calendars.Register(srv, calendars.Config{Calendars: lists, Identities: identitie
 - `Event.Occurrences` gives the dates of an event in a period, and `Event.Instance` one of them as an event of its own.
 - The library searches by itself. With thousands of events, implement `calendars.Finder`, so that it only loads those in some days.
 - Storage sends the messages to participants. `calendars.SendMessages` says when the client wants that.
+- `Event.DueAlerts` gives the alerts that go off in a period. Look regularly, and pass each one to `srv.Announce` and `srv.DeliverMessage`.
+- `Config.Availability` lets people ask when someone is busy, and `Config.Parse` lets clients open iCalendar files. Both are optional.
 
 ## Sharing
 

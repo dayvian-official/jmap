@@ -134,18 +134,8 @@ func (p *Push) start(s *Server) {
 // otherwise try again later. Wait longer each time, because a push service that
 // answers 429 wants fewer messages.
 func (s *Server) Deliver(ctx context.Context, u User, sub Subscription, accounts ...ID) error {
-	s.start()
-	if s.Push == nil {
-		return errors.New("jmap: Server.Push is not set")
-	}
-	if sub.User != u.Name || sub.Credential != u.Credential {
-		return errors.New("jmap: the subscription belongs to someone else or to another credential")
-	}
-	if !s.Push.usable(&sub) {
-		return &PushError{Err: errExpired}
-	}
-	if !sub.Verified {
-		return nil
+	if ok, err := s.deliverable(u, &sub); !ok {
+		return err
 	}
 	var want map[string]bool
 	if sub.Types != nil {
@@ -169,6 +159,32 @@ func (s *Server) Deliver(ctx context.Context, u User, sub Subscription, accounts
 		}
 	}
 	return nil
+}
+
+func (s *Server) deliverable(u User, sub *Subscription) (bool, error) {
+	s.start()
+	if s.Push == nil {
+		return false, errors.New("jmap: Server.Push is not set")
+	}
+	if sub.User != u.Name || sub.Credential != u.Credential {
+		return false, errors.New("jmap: the subscription belongs to someone else or to another credential")
+	}
+	if !s.Push.usable(sub) {
+		return false, &PushError{Err: errExpired}
+	}
+	return sub.Verified, nil
+}
+
+// DeliverMessage sends a message to one subscription, if it wants this type. The
+// rules are those of [Server.Deliver].
+func (s *Server) DeliverMessage(ctx context.Context, u User, sub Subscription, m Message) error {
+	if ok, err := s.deliverable(u, &sub); !ok {
+		return err
+	}
+	if sub.Types != nil && !slices.Contains(sub.Types, m.Type) || !slices.ContainsFunc(u.Accounts, func(a Account) bool { return a.ID == m.Account }) {
+		return nil
+	}
+	return s.Push.post(ctx, &sub, m.Data)
 }
 
 func (p *Push) usable(s *Subscription) bool {

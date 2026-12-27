@@ -305,6 +305,26 @@ func TestEvents(t *testing.T) {
 	if got := next(); got != "event: ping\ndata: {\"interval\":5}\n" {
 		t.Errorf("expected a ping and not %q", got)
 	}
+
+	// A message reaches only connections of this user that want its type.
+	all, stopAll := events(t, ts.URL, "types=*&closeafter=state&ping=0", "")
+	defer stopAll()
+	alarms, stopAlarms := events(t, ts.URL, "types=Alarm&closeafter=state&ping=0", "")
+	defer stopAlarms()
+	alarm := func(account jmap.ID, text string) jmap.Message {
+		return jmap.Message{Account: account, Type: "Alarm", Event: "alarm", Data: map[string]string{"text": text}}
+	}
+	srv.Announce("someone else", alarm("a", "wrong user"))
+	srv.Announce("kim", alarm("other", "wrong account"))
+	srv.Announce("kim", alarm("a", "one"))
+	srv.Announce("kim", alarm("a", "two")) // closeafter is only about states
+	for _, next := range []func() string{all, alarms} {
+		for _, text := range []string{"one", "two"} {
+			if got := next(); got != "event: alarm\ndata: {\"text\":\""+text+"\"}\n" {
+				t.Errorf("message %q", got)
+			}
+		}
+	}
 	srv.Close()
 	if got := next(); got != "END" {
 		t.Errorf("after Close: %q", got)
@@ -497,6 +517,22 @@ func TestPush(t *testing.T) {
 	}
 	if want := `{"@type":"StateChange","changed":{"a":{"Node":"s2"}}}`; string(got[1].body) != want {
 		t.Errorf("got %s", got[1].body)
+	}
+	other := subs.m[id]
+	other.Types = []string{"Node", "Alarm"}
+	if len(got) != 2 {
+		t.Fatalf("%d messages", len(got))
+	}
+	for _, x := range []struct {
+		sub     jmap.Subscription
+		account jmap.ID
+	}{{other, "a"}, {other, "other"}, {subs.m[id], "a"}} { // only the first may arrive
+		if err := srv.DeliverMessage(t.Context(), user, x.sub, jmap.Message{Account: x.account, Type: "Alarm", Data: map[string]string{"text": "wake up"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 3 || string(got[2].body) != `{"text":"wake up"}` {
+		t.Errorf("got %d messages, the last is %s", len(got), got[len(got)-1].body)
 	}
 	status = 429
 	err = srv.Deliver(t.Context(), user, subs.m[id], "a")

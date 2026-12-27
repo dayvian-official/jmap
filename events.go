@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,9 +39,38 @@ func (s *Server) Close() {
 	s.closeOnce.Do(func() { close(s.closed) })
 }
 
+// Message is something for clients that is not a change of a state, such as an
+// alert of a calendar. They get it if they ask for its type.
+type Message struct {
+	Account ID
+	Type    string // such as "CalendarAlert"
+	Event   string // its name on an open connection, such as "calendarAlert"
+	Data    any    // becomes a JSON object
+}
+
+// Announce sends a message to the connections that this user has open. Call it
+// in every process that serves clients. A client that is not connected does not
+// get it later. [Server.DeliverMessage] is for push subscriptions.
+func (s *Server) Announce(user string, m Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for l := range s.listeners {
+		if l.user == user && l.accounts[m.Account] && (l.want == nil || l.want[m.Type]) {
+			select {
+			case l.messages <- m:
+			default: // it does not read them
+			}
+		}
+	}
+}
+
 type listener struct {
 	wake     chan struct{}
 	accounts map[ID]bool
+
+	user     string
+	want     map[string]bool // types, or nil for all
+	messages chan Message
 }
 
 func (s *Server) listen(l *listener, u User) {
@@ -148,7 +178,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, u User) {
 	defer leave()
 
 	// Listen before looking at the states, so no change falls in between.
-	l := &listener{wake: make(chan struct{}, 1)}
+	l := &listener{wake: make(chan struct{}, 1), user: u.Name, want: want, messages: make(chan Message, 100)}
 	s.listen(l, u)
 	defer func() {
 		s.mu.Lock()
@@ -207,11 +237,14 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, u User) {
 	check := time.NewTicker(signInAgain)
 	defer check.Stop()
 	for {
+		var message *Message
 		select {
 		case <-r.Context().Done():
 			return
 		case <-s.closed:
 			return
+		case m := <-l.messages:
+			message = &m
 		case <-pings.C:
 			if !send("ping", "", map[string]uint64{"interval": ping}) {
 				return
@@ -230,6 +263,12 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, u User) {
 			return
 		}
 		s.listen(l, now)
+		if message != nil {
+			if slices.ContainsFunc(now.Accounts, func(a Account) bool { return a.ID == message.Account }) && !send(message.Event, "", message.Data) {
+				return
+			}
+			continue
+		}
 		current, err := s.states(r.Context(), now, want)
 		if err != nil {
 			if r.Context().Err() == nil {
