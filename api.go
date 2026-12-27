@@ -62,10 +62,31 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
 		}
 		return // otherwise the client is gone
 	}
+	answer, wrong := s.answer(r, u, body)
+	if wrong != nil {
+		respond(w, wrong.Status, "application/problem+json", wrong)
+	} else if answer != nil {
+		respond(w, http.StatusOK, "application/json", answer)
+	}
+}
+
+// apiResponse is the Response object of RFC 8620, section 3.4.
+type apiResponse struct {
+	Type            string       `json:"@type,omitzero"` // only over a WebSocket, as is the next one
+	RequestID       *string      `json:"requestId,omitzero"`
+	MethodResponses []invocation `json:"methodResponses"`
+	CreatedIDs      map[ID]ID    `json:"createdIds,omitzero"`
+	SessionState    string       `json:"sessionState"`
+}
+
+// answer carries out a request. It returns nothing if the client is gone.
+func (s *Server) answer(r *http.Request, u User, body []byte) (*apiResponse, *requestProblem) {
+	refuse := func(typ, limit, detail string) (*apiResponse, *requestProblem) {
+		return nil, &requestProblem{Type: requestError + typ, Status: http.StatusBadRequest, Limit: limit, Detail: detail}
+	}
 	// IsValid also refuses duplicate names and invalid UTF-8, as I-JSON asks.
 	if !jsontext.Value(body).IsValid() {
-		problem(w, http.StatusBadRequest, requestError+"notJSON", "", "The request is not valid I-JSON.")
-		return
+		return refuse("notJSON", "", "The request is not valid I-JSON.")
 	}
 	var req struct {
 		Using       []string     `json:"using"`
@@ -73,20 +94,17 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
 		CreatedIDs  map[ID]ID    `json:"createdIds"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil || req.Using == nil || req.MethodCalls == nil || !validCreated(req.CreatedIDs) {
-		problem(w, http.StatusBadRequest, requestError+"notRequest", "", "The request needs \"using\" and \"methodCalls\", and each call is [name, arguments, id].")
-		return
+		return refuse("notRequest", "", "The request needs \"using\" and \"methodCalls\", and each call is [name, arguments, id].")
 	}
 	using := map[string]bool{}
 	for _, c := range req.Using {
 		if _, ok := s.caps[c]; !ok {
-			problem(w, http.StatusBadRequest, requestError+"unknownCapability", "", fmt.Sprintf("The server does not support %q.", c))
-			return
+			return refuse("unknownCapability", "", fmt.Sprintf("The server does not support %q.", c))
 		}
 		using[c] = true
 	}
 	if len(req.MethodCalls) > s.limits.CallsInRequest {
-		problem(w, http.StatusBadRequest, requestError+"limit", "maxCallsInRequest", "The request has too many method calls.")
-		return
+		return refuse("limit", "maxCallsInRequest", "The request has too many method calls.")
 	}
 
 	created := req.CreatedIDs
@@ -99,7 +117,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
 	left := s.limits.SizeResponse
 	for _, in := range req.MethodCalls {
 		if ctx.Err() != nil {
-			return // the client is gone
+			return nil, nil // the client is gone
 		}
 		m, ok := s.methods[in.name]
 		if !ok || !using[m.capability] {
@@ -127,15 +145,11 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
 			responses = append(responses, res)
 		}
 	}
-	answer := struct {
-		MethodResponses []invocation `json:"methodResponses"`
-		CreatedIDs      map[ID]ID    `json:"createdIds,omitzero"`
-		SessionState    string       `json:"sessionState"`
-	}{MethodResponses: responses, SessionState: s.session(u).State}
+	answer := &apiResponse{MethodResponses: responses, SessionState: s.session(u).State}
 	if req.CreatedIDs != nil {
 		answer.CreatedIDs = created
 	}
-	respond(w, http.StatusOK, "application/json", answer)
+	return answer, nil
 }
 
 func validCreated(m map[ID]ID) bool {

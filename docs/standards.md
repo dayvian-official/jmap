@@ -159,6 +159,7 @@ There is no public test suite for this either. The tests are in [principals](../
 
 ## Other standards
 
+- **RFC 8887**, JMAP over a WebSocket: yes, with `Server.WebSocket`. Only over HTTP/1.1, and without compression. A page of another website can only connect if the application allows that website.
 - **RFC 9404**, files in a normal request: yes, with `jmap.RegisterBlobs`. It has the digests `sha-256`, `sha-512` and `sha`. One call can open 1,000 files and read four times the maximum size of an upload. `Blob/lookup` finds what the application looks up, and never says that a file does not exist.
 - **RFC 9425**, quotas: yes, in the package [quotas](../quotas). The application counts, and refuses what is too much.
 - **RFC 9219**, the status of S/MIME signatures: yes, with `Config.Signatures` of [mail](../mail). The application checks the signatures.

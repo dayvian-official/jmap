@@ -134,6 +134,10 @@ principals.Register(srv, principals.Config{Principals: people, Notifications: no
 - An account of someone else is `Unlisted` while the user subscribes to nothing in it. Methods can still use it.
 - Give your own type a property `shareWith` of type `jmap.Shares`. `principals.CheckShares` checks a change of it, and `principals.Compare` tells who to notify. Address books already do the first.
 
+## WebSocket
+
+With `srv.WebSocket = &jmap.WebSocket{}`, clients can send requests and hear about changes over one connection (RFC 8887). The address is `/jmap/ws`, and a proxy has to pass the headers `Upgrade` and `Connection` on. List other websites that may connect in `Origins`.
+
 ## Files and quotas
 
 `jmap.RegisterBlobs` lets clients make and read small files in a normal request (RFC 9404), after `Server.Blobs` is set. The package [quotas](quotas) tells them how much they may store and send (RFC 9425):

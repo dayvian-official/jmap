@@ -26,6 +26,7 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: go test -run '^$' -fuzz FuzzAPI -fuzztime 30s .
+      - run: go test -run '^$' -fuzz FuzzWebSocket -fuzztime 30s .
       - run: go test -run '^$' -fuzz FuzzParse -fuzztime 30s ./mail
       - run: go test -run '^$' -fuzz FuzzBuild -fuzztime 30s ./mail
       - run: go test -run '^$' -fuzz FuzzCard -fuzztime 30s ./contacts

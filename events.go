@@ -116,8 +116,9 @@ func (s states) id() string {
 }
 
 type stateChange struct {
-	Type    string `json:"@type"`
-	Changed states `json:"changed"`
+	Type      string `json:"@type"`
+	Changed   states `json:"changed"`
+	PushState string `json:"pushState,omitzero"` // only over a WebSocket
 }
 
 // states asks the stores for the current states that the user may see. A nil
@@ -223,7 +224,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, u User) {
 	defer func() { _ = control.SetWriteDeadline(time.Now().Add(s.eventTimeout)) }()
 
 	if last := r.Header.Get("Last-Event-ID"); last != "" && last != known.id() {
-		if !send("state", known.id(), stateChange{"StateChange", known}) || closeAfter == "state" {
+		if !send("state", known.id(), stateChange{Type: "StateChange", Changed: known}) || closeAfter == "state" {
 			return
 		}
 	}
@@ -281,7 +282,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, u User) {
 		if len(changed) == 0 {
 			continue
 		}
-		if !send("state", current.id(), stateChange{"StateChange", changed}) || closeAfter == "state" {
+		if !send("state", current.id(), stateChange{Type: "StateChange", Changed: changed}) || closeAfter == "state" {
 			return
 		}
 		if ping > 0 {

@@ -43,6 +43,10 @@ type Server struct {
 	// can only keep a connection open.
 	Push *Push
 
+	// WebSocket lets clients send everything over one connection. Without it
+	// they use normal requests.
+	WebSocket *WebSocket
+
 	// Collations are the names of the algorithms that sorting supports, such
 	// as "i;unicode-casemap".
 	Collations []string
@@ -76,7 +80,7 @@ type Limits struct {
 	ObjectsInSet       int // default 500
 	SizeUpload         int // bytes in one file, default 50,000,000
 	ConcurrentUploads  int // uploads at the same time per user, default 4
-	ConcurrentEvents   int // open event connections per user, default 10
+	ConcurrentEvents   int // open event connections and WebSockets per user, default 10
 
 	// Clients cannot read these two.
 	SizeResponse        int // bytes in all answers to one request, default 100,000,000
@@ -128,6 +132,9 @@ func (s *Server) start() {
 		}
 		if s.Push != nil {
 			s.Push.start(s)
+		}
+		if s.WebSocket != nil {
+			s.WebSocket.start(s)
 		}
 		s.started = true
 	})
@@ -250,7 +257,7 @@ func (s *Server) session(u User) session {
 		}
 		out.Accounts[a.ID] = s.AccountInfo(u, a)
 		for c := range s.caps {
-			if c == CoreCapability || c == vapidCapability || !a.supports(c) {
+			if c == CoreCapability || c == vapidCapability || c == WebSocketCapability || !a.supports(c) {
 				continue
 			}
 			if _, ok := out.PrimaryAccounts[c]; !ok && (a.Personal || able[c] == 1) {
@@ -272,7 +279,7 @@ func (s *Server) session(u User) session {
 func (s *Server) AccountInfo(u User, a Account) AccountInfo {
 	caps := map[string]any{}
 	for c, info := range s.caps {
-		if c != CoreCapability && c != vapidCapability && a.supports(c) {
+		if c != CoreCapability && c != vapidCapability && c != WebSocketCapability && a.supports(c) {
 			caps[c] = info.of(a)
 		}
 	}
@@ -306,10 +313,12 @@ func respond(w http.ResponseWriter, status int, contentType string, v any) {
 
 // problem sends an error for the whole request (RFC 8620, section 3.6.1).
 func problem(w http.ResponseWriter, status int, typ, limit, detail string) {
-	respond(w, status, "application/problem+json", struct {
-		Type   string `json:"type"`
-		Status int    `json:"status"`
-		Limit  string `json:"limit,omitzero"`
-		Detail string `json:"detail"`
-	}{typ, status, limit, detail})
+	respond(w, status, "application/problem+json", &requestProblem{Type: typ, Status: status, Limit: limit, Detail: detail})
+}
+
+type requestProblem struct {
+	Type   string `json:"type"`
+	Status int    `json:"status"`
+	Limit  string `json:"limit,omitzero"`
+	Detail string `json:"detail"`
 }
