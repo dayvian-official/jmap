@@ -79,7 +79,7 @@ There is no public test suite for contacts. The tests in [examples/contacts](../
 |---|---|
 | 1.4 Capability | Yes |
 | 2 Address books | Yes, with `onDestroyRemoveContents` and `onSuccessSetIsDefault`. What happens to the cards in one is up to the storage |
-| 2 `shareWith` | The library checks that someone may share, and gives no right that they do not have. Applying it is up to the storage. Principals (RFC 9670) are not there yet |
+| 2 `shareWith` | The library checks that someone may share, and gives no right that they do not have. Applying it is up to the storage |
 | 3 Cards | Yes. One `uid` for each account is up to the storage |
 | 3.3 Searching and sorting | All conditions and all five properties to sort on. It ignores capitals and accents and finds parts of words. The storage can do it instead |
 | 3.5 Photos | Yes. The library looks at the file itself, and knows JPEG, PNG, GIF, WebP, BMP and ICO |
@@ -96,6 +96,23 @@ There is no public test suite for contacts. The tests in [examples/contacts](../
 - A change is not refused for a mistake that was in the card before.
 - A photo in a `data:` URI is accepted as it is. Giving it a `blobId` is up to the storage.
 - A card has a maximum size, `Limits.CardSize`. All its languages together can have 5 MB, and one call can use 1,000 files.
+
+## RFC 9670 · sharing
+
+There is no public test suite for this either. The tests are in [principals](../principals).
+
+| Section | Status |
+|---|---|
+| 1.4 Subscribing | Yes. The application says which accounts have nothing that the user subscribes to |
+| 1.5 Capabilities | Yes |
+| 2 Principals | Yes. Who may change them is up to the storage. Sorting works on `name`, `email` and `type` |
+| 3 Notifications | Yes, reading, searching and dismissing. Making and combining them is up to the application |
+| 4 Sharing | Yes, as `jmap.Shares` and `principals.CheckShares`. Address books use it |
+
+**Known differences**
+
+- A time zone is not looked up in a list.
+- Searching ignores capitals and accents.
 
 ## Other standards
 

@@ -13,9 +13,10 @@ import (
 	"uuid"
 
 	"github.com/dayvian-official/jmap"
+	"github.com/dayvian-official/jmap/principals"
 )
 
-func (m *server) checkBook(_ context.Context, _ jmap.ID, before, after *AddressBook) error {
+func (m *server) checkBook(ctx context.Context, account jmap.ID, before, after *AddressBook) error {
 	var bad []string
 	if after.Name == "" || len(after.Name) > 255 || hasControl(after.Name) {
 		bad = append(bad, "name")
@@ -32,30 +33,7 @@ func (m *server) checkBook(_ context.Context, _ jmap.ID, before, after *AddressB
 		}
 		return nil
 	}
-	return checkSharing(before.MyRights, before.ShareWith, after.ShareWith)
-}
-
-// checkSharing refuses a change by someone who may not share, and giving a
-// right that this person does not have.
-func checkSharing(mine Rights, before, after jmap.Shares[Rights]) error {
-	for id, now := range after {
-		was, ok := before[id]
-		if ok && was == now {
-			continue
-		}
-		if !mine.MayShare {
-			return jmap.ErrForbidden
-		}
-		if now.beyond(was, mine) {
-			return &jmap.Error{Type: "forbidden", Description: "You cannot give a right that you do not have."}
-		}
-	}
-	for id := range before {
-		if _, ok := after[id]; !ok && !mine.MayShare {
-			return jmap.ErrForbidden
-		}
-	}
-	return nil
+	return principals.CheckShares(ctx, account, before.MyRights.MayShare, before.MyRights, before.ShareWith, after.ShareWith)
 }
 
 func (m *server) checkCard(ctx context.Context, _ jmap.ID, before, after *Card) error {

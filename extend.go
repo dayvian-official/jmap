@@ -148,6 +148,14 @@ func (s *Server) Describe(uri string, server any, account func(Account) any) {
 	s.caps[uri] = capability{server, account}
 }
 
+// DescribeUser is like the function for an account in [Server.Describe], for what
+// also depends on the user. Nothing is shown if it returns nil. It can describe a
+// capability that only accounts have, which clients then cannot ask for.
+func (s *Server) DescribeUser(uri string, account func(User, Account) any) {
+	s.extend("DescribeUser")
+	s.perUser[uri] = account
+}
+
 // Watch adds a type that clients only hear about through push, with a function
 // that returns its state.
 func (s *Server) Watch(uri, name string, state func(ctx context.Context, account ID) (State, error)) {

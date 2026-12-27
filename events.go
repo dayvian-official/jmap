@@ -98,7 +98,7 @@ func (s *Server) states(ctx context.Context, u User, want map[string]bool) (stat
 	for _, a := range u.Accounts {
 		types := map[string]State{}
 		for _, t := range s.types {
-			if want != nil && !want[t.name] || !a.supports(t.capability) {
+			if want != nil && !want[t.name] || a.Unlisted || !a.supports(t.capability) {
 				continue
 			}
 			state, err := t.state(ctx, a.ID)

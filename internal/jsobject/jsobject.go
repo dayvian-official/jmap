@@ -255,3 +255,14 @@ func IsLanguage(s string) bool {
 	}
 	return true
 }
+
+// IsTimeZone reports whether a text looks like a name of the IANA database, such
+// as "Europe/Amsterdam". It does not look it up.
+func IsTimeZone(s string) bool {
+	for part := range strings.SplitSeq(s, "/") {
+		if part == "" || strings.ContainsFunc(part, func(r rune) bool { return !isAlnum(r) && !strings.ContainsRune("_+-", r) }) {
+			return false
+		}
+	}
+	return len(s) <= 255
+}

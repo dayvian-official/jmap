@@ -2,7 +2,7 @@
 
 Add [JMAP](https://jmap.io) to a Go server that already has its own storage.
 
-You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages, and for contacts it checks the cards. It needs the Go standard library, and the packages `mail` and `contacts` also need `golang.org/x/text`.
+You describe an object as a struct and implement a few storage methods. The library does the protocol: batched calls, references between calls, patches, partial failures, limits and errors. For mail it also reads and writes the messages, and for contacts it checks the cards. It needs the Go standard library, and the packages `mail`, `contacts` and `principals` also need `golang.org/x/text`.
 
 **Status:** early development. The core and mail work, but no real product uses them yet, nobody outside the project has reviewed the security, and the API can still change. The public JMAP test suite passes except for one test, and the mail apps aerc and meli work with it. [docs/standards.md](docs/standards.md) lists exactly what is supported.
 
@@ -105,9 +105,21 @@ contacts.Register(srv, contacts.Config{AddressBooks: books, Cards: cards})
 
 Try it with `go run ./examples/contacts`, and sign in as `alice@example.com` with the password `demo`.
 
+## Sharing
+
+The package [principals](principals) adds the people, groups and rooms that data can be shared with (RFC 9670), and notifications for someone whose rights changed.
+
+```go
+principals.Register(srv, principals.Config{Principals: people, Notifications: notifications})
+```
+
+- In `Authenticate`, set `User.Principals` to who the user is, and `Account.Owner` to who an account belongs to.
+- An account of someone else is `Unlisted` while the user subscribes to nothing in it. Methods can still use it.
+- Give your own type a property `shareWith` of type `jmap.Shares`. `principals.CheckShares` checks a change of it, and `principals.Compare` tells who to notify. Address books already do the first.
+
 ## Your own methods
 
-`Server.Handle` adds a method, `Server.Wrap` changes an existing one, and `Server.Describe` sets what clients read about a capability. The packages `mail` and `contacts` are built on these public functions too.
+`Server.Handle` adds a method, `Server.Wrap` changes an existing one, and `Server.Describe` sets what clients read about a capability. The packages `mail`, `contacts` and `principals` are built on these public functions too.
 
 ## Files
 
