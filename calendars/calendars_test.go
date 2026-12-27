@@ -275,7 +275,7 @@ type fixture struct {
 	srv *jmap.Server
 }
 
-func newFixture(t *testing.T, separate bool, limits Limits) fixture {
+func newFixture(t *testing.T, separate bool, limits Limits, change ...func(*Config, *jmap.Server)) fixture {
 	zone := "Europe/Amsterdam"
 	s := &store{
 		events:   map[jmap.ID]map[jmap.ID]Event{"ann": {}, "bob": {}},
@@ -299,7 +299,7 @@ func newFixture(t *testing.T, separate bool, limits Limits) fixture {
 	if separate {
 		events = apart{eventStore{s}}
 	}
-	Register(srv, Config{Calendars: calendarStore{s}, Identities: identityStore{s}, Events: events, Notifications: noteStore{s}, Limits: limits, IsLocal: func(_ context.Context, account jmap.ID, address string) (bool, error) {
+	config := Config{Calendars: calendarStore{s}, Identities: identityStore{s}, Events: events, Notifications: noteStore{s}, Limits: limits, IsLocal: func(_ context.Context, account jmap.ID, address string) (bool, error) {
 		for _, name := range []string{"ann", "bob"} {
 			if account != "bob" || name == "bob" {
 				if a := strings.ToLower(address); a == "mailto:"+name+"@example.com" || a == "mailto:other-"+name+"@example.com" {
@@ -308,7 +308,11 @@ func newFixture(t *testing.T, separate bool, limits Limits) fixture {
 			}
 		}
 		return false, nil
-	}})
+	}}
+	for _, f := range change {
+		f(&config, srv)
+	}
+	Register(srv, config)
 	return fixture{t, s, srv}
 }
 
@@ -316,7 +320,14 @@ func newFixture(t *testing.T, separate bool, limits Limits) fixture {
 // those that start with "!".
 func (f fixture) call(user, method, args string, want ...string) string {
 	f.Helper()
-	body := fmt.Sprintf(`{"using": ["urn:ietf:params:jmap:core", %q], "methodCalls": [[%q, {"accountId": "ann", %s}, "0"]]}`, Capability, method, args)
+	capability := Capability
+	switch method {
+	case "Principal/getAvailability":
+		capability = AvailabilityCapability
+	case "CalendarEvent/parse":
+		capability = ParseCapability
+	}
+	body := fmt.Sprintf(`{"using": ["urn:ietf:params:jmap:core", %q], "methodCalls": [[%q, {"accountId": "ann", %s}, "0"]]}`, capability, method, args)
 	if strings.Contains(args, `"accountId"`) {
 		body = strings.Replace(body, `"accountId": "ann", `, "", 1)
 	}

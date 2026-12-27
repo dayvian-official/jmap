@@ -133,7 +133,7 @@ func newServer(apart bool) *jmap.Server {
 		},
 		rows: map[jmap.ID]principals.Principal{
 			"p-ann": {ID: "p-ann", Type: "individual", Name: "Änn Jones", Email: text("ann@example.com"), Open: []jmap.Account{mine("ann", true)},
-				Capabilities: map[string]any{itemCapability: map[string]bool{"mayShareWith": true}}},
+				Capabilities: map[string]any{itemCapability: map[string]bool{"mayShareWith": true}, "urn:ietf:params:jmap:calendars": map[string]any{"calendarAddress": "mailto:ann@example.com", "mayShareWith": true}}},
 			"p-bob": {ID: "p-bob", Type: "individual", Name: "Bob", TimeZone: text("Europe/Amsterdam")},
 			"room":  {ID: "room", Type: "location", Name: "Annex", Description: text("With a projector")},
 		},
@@ -202,7 +202,7 @@ func TestPrincipals(t *testing.T) {
 		srv := newServer(apart)
 		call(t, srv, "bob", "Principal/get", `"ids": null`,
 			`"accounts":{"ann":{"accountCapabilities":{"https://example.com/item":{},"urn:ietf:params:jmap:principals:owner":{"accountIdForPrincipal":"all","principalId":"p-ann"}},"isPersonal":false,"isReadOnly":false,"name":"ann"}}`,
-			`"capabilities":{"https://example.com/item":{"mayShareWith":true}}`,
+			`"capabilities":{"https://example.com/item":{"mayShareWith":true},"urn:ietf:params:jmap:calendars":{`,
 			`{"accounts":null,"capabilities":{},"description":null,"email":null,"id":"p-bob","name":"Bob","timeZone":"Europe/Amsterdam","type":"individual"}`, `!"Open"`)
 		call(t, srv, "ann", "Principal/set", `"create": {
 				"a": {"type": "group", "name": "Team", "email": "team@example.com", "timeZone": null},
@@ -220,18 +220,21 @@ func TestPrincipals(t *testing.T) {
 func TestPrincipalQuery(t *testing.T) {
 	srv := newServer(false)
 	for args, want := range map[string]string{
-		`"sort": [{"property": "name"}]`:                       `"ids":["p-ann","room","p-bob"]`,
-		`"sort": [{"property": "type", "isAscending": false}]`: `"ids":["room","p-ann","p-bob"]`,
-		`"filter": {"name": "ann"}`:                            `"ids":["p-ann","room"]`,
-		`"filter": {"email": "EXAMPLE"}`:                       `"ids":["p-ann"]`,
-		`"filter": {"text": "projector"}`:                      `"ids":["room"]`,
-		`"filter": {"text": "jones ann"}`:                      `"ids":[]`,
-		`"filter": {"type": "location"}`:                       `"ids":["room"]`,
-		`"filter": {"timeZone": "Europe/Amsterdam"}`:           `"ids":["p-bob"]`,
-		`"filter": {"accountIds": ["ann", "nobody"]}`:          `"ids":["p-ann"]`,
-		`"filter": {"accountIds": []}`:                         `"ids":[]`,
-		`"filter": {"name": "ann", "type": "individual"}`:      `"ids":["p-ann"]`,
-		`"sort": [{"property": "description"}]`:                `unsupportedSort`,
+		`"sort": [{"property": "name"}]`:                          `"ids":["p-ann","room","p-bob"]`,
+		`"sort": [{"property": "type", "isAscending": false}]`:    `"ids":["room","p-ann","p-bob"]`,
+		`"filter": {"name": "ann"}`:                               `"ids":["p-ann","room"]`,
+		`"filter": {"email": "EXAMPLE"}`:                          `"ids":["p-ann"]`,
+		`"filter": {"text": "projector"}`:                         `"ids":["room"]`,
+		`"filter": {"text": "jones ann"}`:                         `"ids":[]`,
+		`"filter": {"type": "location"}`:                          `"ids":["room"]`,
+		`"filter": {"timeZone": "Europe/Amsterdam"}`:              `"ids":["p-bob"]`,
+		`"filter": {"accountIds": ["ann", "nobody"]}`:             `"ids":["p-ann"]`,
+		`"filter": {"calendarAddress": "mailto:ANN@example.com"}`: `"ids":["p-ann"]`,
+		`"filter": {"calendarAddress": "ann@example.com"}`:        `"ids":[]`,
+		`"filter": {"calendarAddress": ""}`:                       `"ids":[]`,
+		`"filter": {"accountIds": []}`:                            `"ids":[]`,
+		`"filter": {"name": "ann", "type": "individual"}`:         `"ids":["p-ann"]`,
+		`"sort": [{"property": "description"}]`:                   `unsupportedSort`,
 	} {
 		call(t, srv, "ann", "Principal/query", args, want)
 	}

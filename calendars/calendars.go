@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,8 +16,14 @@ import (
 	"github.com/dayvian-official/jmap/principals"
 )
 
-// Capability is the capability of JMAP for calendars.
-const Capability = "urn:ietf:params:jmap:calendars"
+const (
+	// Capability is the capability of JMAP for calendars.
+	Capability = "urn:ietf:params:jmap:calendars"
+	// AvailabilityCapability is for asking when a principal is busy.
+	AvailabilityCapability = "urn:ietf:params:jmap:principals:availability"
+	// ParseCapability is for reading iCalendar files.
+	ParseCapability = "urn:ietf:params:jmap:calendars:parse"
+)
 
 // Config connects the server to your storage. Storage checks permissions
 // itself, with [jmap.UserFrom], except for what the fields say.
@@ -58,6 +65,18 @@ type Config struct {
 	// called. If it is nil, there never are any.
 	Notifications jmap.Reader[EventNotification]
 
+	// Availability returns what the calendars of a principal say about their
+	// time between two moments. The account is the one with the principals. It
+	// returns [jmap.ErrNotFound] for one that the user may not know about, and
+	// [jmap.ErrForbidden] if they may not ask this. If it is nil, clients cannot
+	// ask when someone is busy.
+	Availability func(ctx context.Context, account, principal jmap.ID, after, before time.Time) (*Schedule, error)
+
+	// Parse reads the events in an iCalendar file. It returns [ErrNotParsable]
+	// for a file that is something else. If it is nil, clients have to do this
+	// themselves.
+	Parse func(ctx context.Context, file io.Reader) ([]Event, error)
+
 	// Limits has a default for every field that is zero.
 	Limits Limits
 }
@@ -69,6 +88,7 @@ type Limits struct {
 	EventSize            int       // bytes of an event as JSON, default 1,000,000
 	First, Last          time.Time // of all dates in an event, default the years 1900 to 2200
 	ExpandDays           int       // that a client can search in for single dates of a series, default 370
+	AvailabilityDays     int       // that a client can ask about at once, default 100
 
 	// FixedCalendars says that clients cannot create calendars.
 	FixedCalendars bool
@@ -205,6 +225,9 @@ func Register(s *jmap.Server, c Config) {
 	if l.ExpandDays <= 0 {
 		l.ExpandDays = 370
 	}
+	if l.AvailabilityDays <= 0 {
+		l.AvailabilityDays = 100
+	}
 	m := &server{c, s}
 
 	jmap.Register(s, Capability, "Calendar", jmap.Checked(c.Calendars, m.checkCalendar))
@@ -241,6 +264,16 @@ func Register(s *jmap.Server, c Config) {
 		s.Wrap("CalendarEventNotification/set", jmap.WithOnlyDestroy)
 	}
 	jmap.RegisterQuery(s, "CalendarEventNotification", storage.Querier(notes, newNotificationSearch))
+
+	if c.Availability != nil {
+		s.Handle(AvailabilityCapability, "Principal/getAvailability", m.availability)
+		s.Describe(AvailabilityCapability, nil, func(jmap.Account) any {
+			return map[string]any{"maxAvailabilityDuration": fmt.Sprintf("P%dD", l.AvailabilityDays)}
+		})
+	}
+	if c.Parse != nil {
+		s.Handle(ParseCapability, "CalendarEvent/parse", m.parse)
+	}
 
 	s.Describe(Capability, nil, func(a jmap.Account) any {
 		var most *int

@@ -14,6 +14,7 @@ package principals
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/mail"
 	"slices"
@@ -183,6 +184,10 @@ type Filter struct {
 	Text       *string   `json:"text"` // in the name, email or description
 	Type       *string   `json:"type"`
 	TimeZone   *string   `json:"timeZone"`
+
+	// CalendarAddress is from JMAP for calendars. It is the one in the
+	// Capabilities of a principal, for calendars.
+	CalendarAddress *string `json:"calendarAddress"`
 }
 
 type search struct {
@@ -220,8 +225,21 @@ func (f Filter) match(p *Principal) bool {
 	}
 	return has(f.Email, text(p.Email)) && has(f.Name, p.Name) && has(f.Text, p.Name, text(p.Email), text(p.Description)) &&
 		(f.Type == nil || *f.Type == p.Type) &&
+		(f.CalendarAddress == nil || *f.CalendarAddress != "" && strings.EqualFold(*f.CalendarAddress, calendarAddress(p))) &&
 		(f.TimeZone == nil || p.TimeZone != nil && *f.TimeZone == *p.TimeZone) &&
 		(f.AccountIDs == nil || slices.ContainsFunc(p.Open, func(a jmap.Account) bool { return slices.Contains(f.AccountIDs, a.ID) }))
+}
+
+func calendarAddress(p *Principal) string {
+	var info struct {
+		Address *string                   `json:"calendarAddress"`
+		Other   map[string]jsontext.Value `json:",embed"`
+	}
+	raw, err := json.Marshal(p.Capabilities["urn:ietf:params:jmap:calendars"])
+	if err != nil || json.Unmarshal(raw, &info) != nil || info.Address == nil {
+		return ""
+	}
+	return *info.Address
 }
 
 func (s *search) IDs() []jmap.ID {
