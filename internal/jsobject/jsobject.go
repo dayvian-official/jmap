@@ -39,6 +39,8 @@ func (p Problem) String() string { return p.Path + " " + p.Text }
 func Check(v any, more func(v any) (property, text string)) []Problem {
 	c := checker{more: more}
 	c.object(reflect.ValueOf(v).Elem(), nil)
+	// Maps have no order, and the same mistake must give the same answer.
+	slices.SortFunc(c.found, func(a, b Problem) int { return strings.Compare(a.String(), b.String()) })
 	return c.found
 }
 

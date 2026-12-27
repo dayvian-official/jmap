@@ -253,13 +253,17 @@ func (m *server) prepareCopy(ctx context.Context, c jmap.Copy[Card]) error {
 	for _, one := range c.Original.Media {
 		original[one.BlobID] = true
 	}
+	copied := map[jmap.ID]jmap.ID{} // a card can use a file more than once
 	for key, one := range c.New.Media {
 		if one.BlobID == "" {
 			continue
 		}
 		var err error
-		if original[one.BlobID] {
-			one.BlobID, err = m.jmap.CopyBlob(ctx, c.From, c.To, one.BlobID)
+		if id := one.BlobID; original[id] {
+			if copied[id] == "" {
+				copied[id], err = m.jmap.CopyBlob(ctx, c.From, c.To, id)
+			}
+			one.BlobID = copied[id]
 		} else {
 			var kind string
 			if kind, err = m.typeOf(ctx, c.To, one.BlobID); err == nil {

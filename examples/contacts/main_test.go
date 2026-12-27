@@ -164,7 +164,7 @@ func TestPhotos(t *testing.T) {
 
 	// Another account gets its own file.
 	copied := alice.call(`["ContactCard/copy", {"fromAccountId": "alice", "accountId": "team", "create": {"k": {"id": "c2", "addressBookIds": {"b1": true}}, "l": {"id": "c7"}}, "onSuccessDestroyOriginal": true}, "0"], ["ContactCard/get", {"accountId": "team"}, "1"]`,
-		`["ContactCard/copy",{"accountId":"team","created":{"k":{"id":"c1","media":{"m":{"blobId":"f3"`, `"notCreated":{"l":{"type":"notFound"}}`,
+		`["ContactCard/copy",{"accountId":"team","created":{"k":{"id":"c1","media":{"m":{"blobId":"f3"`, `"n":{"blobId":"f3"`, `"notCreated":{"l":{"type":"notFound"}}`,
 		`["ContactCard/set",{"accountId":"alice","created":null,"destroyed":["c2"]`, `"label":"me"`)
 	if strings.Contains(copied, `"blobId":"f1"`) {
 		t.Fatal(copied)
