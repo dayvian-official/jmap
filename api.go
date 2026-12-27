@@ -114,7 +114,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, u User) {
 			var then []followUp
 			err := error(ErrRequestTooLarge)
 			if left > 0 || i > 0 { // what follows from a call that worked must happen
-				out, then, err = s.run(ctx, r, u, m, queue[i], created, &refs, left)
+				out, then, err = s.run(ctx, r, u, m, queue[i], using, created, &refs, left)
 			}
 			left -= len(out)
 			res := invocation{queue[i].name, out, in.id}
@@ -168,7 +168,7 @@ func (s *Server) enter(what, name string, limit int) (leave func()) {
 
 func unknownMethod(context.Context, *Call) (any, error) { return nil, &Error{Type: "unknownMethod"} }
 
-func (s *Server) run(ctx context.Context, r *http.Request, u User, m method, in followUp, created map[ID]ID, refs *references, left int) (out jsontext.Value, then []followUp, err error) {
+func (s *Server) run(ctx context.Context, r *http.Request, u User, m method, in followUp, using map[string]bool, created map[ID]ID, refs *references, left int) (out jsontext.Value, then []followUp, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			if p == http.ErrAbortHandler {
@@ -184,7 +184,7 @@ func (s *Server) run(ctx context.Context, r *http.Request, u User, m method, in 
 	if err := refs.resolve(args); err != nil {
 		return nil, nil, err
 	}
-	c := &Call{Args: args, server: s, user: u, capability: m.capability, created: created, left: left, report: func(err error) { s.report(r, in.name, err) }}
+	c := &Call{Args: args, server: s, user: u, capability: m.capability, created: created, using: using, left: left, report: func(err error) { s.report(r, in.name, err) }}
 	res, err := m.run(ctx, c)
 	if err != nil {
 		return nil, nil, err

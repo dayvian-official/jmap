@@ -104,8 +104,13 @@ type openedKey struct{}
 // reading is for calls that can read many parts.
 func (b blobs) reading(next jmap.Handler) jmap.Handler {
 	return func(ctx context.Context, c *jmap.Call) (any, error) {
-		return next(context.WithValue(ctx, openedKey{}, &opened{left: 2 * b.limit}), c)
+		return next(b.ForCall(ctx), c)
 	}
+}
+
+// ForCall is what methods of package jmap itself use for the same.
+func (b blobs) ForCall(ctx context.Context) context.Context {
+	return context.WithValue(ctx, openedKey{}, &opened{left: 2 * b.limit})
 }
 
 func (b blobs) parse(ctx context.Context, account, id jmap.ID, depth int) (*Message, error) {

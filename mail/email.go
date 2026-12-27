@@ -99,7 +99,34 @@ type EmailFilter struct {
 	Subject                 string        `json:"subject"`
 	Body                    string        `json:"body"`
 	Header                  []string      `json:"header"` // a name, and optionally a text
+
+	// These are only set if there is a [Config.Signatures].
+	HasSMIME                   *bool `json:"hasSmime"`         // there is a status
+	HasVerifiedSMIME           *bool `json:"hasVerifiedSmime"` // the status is SignatureVerified
+	HasVerifiedSMIMEAtDelivery *bool `json:"hasVerifiedSmimeAtDelivery"`
 }
+
+// SignatureCapability is the capability of RFC 9219.
+const SignatureCapability = "urn:ietf:params:jmap:smimeverify"
+
+// Signature is what is known about the S/MIME signature of a message. If the
+// status or the errors change, the Email counts as updated.
+type Signature struct {
+	Status     string        `json:"smimeStatus"`           // one of the constants
+	AtDelivery string        `json:"smimeStatusAtDelivery"` // the same, for the moment it arrived
+	Errors     []string      `json:"smimeErrors"`           // for people, if the check failed
+	VerifiedAt *jmap.UTCDate `json:"smimeVerifiedAt"`       // the latest check
+}
+
+// Values of [Signature.Status].
+const (
+	SignatureUnknown  = "unknown" // S/MIME without a signature, or another kind
+	SignatureSigned   = "signed"  // not checked yet
+	SignatureVerified = "signed/verified"
+	SignatureFailed   = "signed/failed"
+)
+
+var signatureProperties = []string{"smimeStatus", "smimeStatusAtDelivery", "smimeErrors", "smimeVerifiedAt"}
 
 // record is the part of an Email that clients can set, for the generic methods.
 type record struct {
@@ -272,6 +299,9 @@ func (s emails) normalise(f *jmap.Filter[EmailFilter]) error {
 	for _, k := range []*string{&c.AllInThreadHaveKeyword, &c.SomeInThreadHaveKeyword, &c.NoneInThreadHaveKeyword, &c.HasKeyword, &c.NotKeyword} {
 		*k = strings.ToLower(*k)
 	}
+	if s.m.Signatures == nil && (c.HasSMIME != nil || c.HasVerifiedSMIME != nil || c.HasVerifiedSMIMEAtDelivery != nil) {
+		return jmap.ErrUnsupportedFilter
+	}
 	if c.Header != nil && (len(c.Header) < 1 || len(c.Header) > 2 || !validFieldName(c.Header[0])) {
 		return &jmap.Error{Type: "invalidArguments", Description: "header needs a name and optionally a text"}
 	}
@@ -343,6 +373,7 @@ type view struct {
 	FetchAll       bool     `json:"fetchAllBodyValues"`
 	MaxValue       int64    `json:"maxBodyValueBytes"`
 
+	signatures bool             // may have signatureProperties
 	fields     map[string]field // of Properties
 	partFields map[string]field // of BodyProperties
 	left       int              // bytes that the answer may still have
@@ -387,7 +418,7 @@ func (v *view) check(defaults []string, left int) error {
 	for _, name := range v.Properties {
 		if f, ok := parseField(name); ok {
 			v.fields[name] = f
-		} else if !slices.Contains(metadata, name) && !slices.Contains(summaryProperties, name) && !slices.Contains(bodyProperties, name) && name != "bodyStructure" && name != "headers" {
+		} else if !slices.Contains(metadata, name) && !slices.Contains(summaryProperties, name) && !slices.Contains(bodyProperties, name) && name != "bodyStructure" && name != "headers" && !(v.signatures && slices.Contains(signatureProperties, name)) {
 			return refuse(name)
 		}
 	}
@@ -401,13 +432,37 @@ func (v *view) check(defaults []string, left int) error {
 	return nil
 }
 
+// show adds the properties that the client wants.
+func (s Signature) show(properties []string, out map[string]any) {
+	for _, name := range properties {
+		var value any
+		switch name {
+		case "smimeStatus":
+			if s.Status != "" {
+				value = s.Status
+			}
+		case "smimeStatusAtDelivery":
+			if s.AtDelivery != "" {
+				value = s.AtDelivery
+			}
+		case "smimeErrors":
+			value = orNull(s.Errors)
+		case "smimeVerifiedAt":
+			value = s.VerifiedAt
+		default:
+			continue
+		}
+		out[name] = value
+	}
+}
+
 // needs tells whether the view shows something from a summary, and something
 // that only the message itself has.
 func (v *view) needs() (summary, message bool) {
 	for _, name := range v.Properties {
 		if slices.Contains(summaryProperties, name) {
 			summary = true
-		} else if !slices.Contains(metadata, name) {
+		} else if !slices.Contains(metadata, name) && !slices.Contains(signatureProperties, name) {
 			message = true
 		}
 	}
@@ -585,6 +640,7 @@ func (m *server) getEmails(ctx context.Context, c *jmap.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	in.signatures = m.Signatures != nil
 	if err := in.check(slices.Concat(metadata, summaryProperties, bodyProperties), c.Left()); err != nil {
 		return nil, err
 	}
@@ -611,7 +667,8 @@ func (m *server) getEmails(ctx context.Context, c *jmap.Call) (any, error) {
 			properties = append(properties, name)
 		}
 	}
-	if summary || message {
+	signed := slices.ContainsFunc(in.Properties, func(name string) bool { return slices.Contains(signatureProperties, name) })
+	if summary || message || signed {
 		properties = append(properties, "blobId")
 	}
 	slices.Sort(properties)
@@ -621,6 +678,12 @@ func (m *server) getEmails(ctx context.Context, c *jmap.Call) (any, error) {
 	}
 	if len(found) > limit {
 		return nil, jmap.ErrRequestTooLarge
+	}
+	var signatures map[jmap.ID]Signature
+	if signed && len(found) > 0 {
+		if signatures, err = m.Signatures(ctx, a.ID, found); err != nil {
+			return nil, err
+		}
 	}
 	list := []any{}
 	for i := range found {
@@ -671,6 +734,9 @@ func (m *server) getEmails(ctx context.Context, c *jmap.Call) (any, error) {
 			case "receivedAt":
 				out[name] = e.ReceivedAt
 			}
+		}
+		if signed {
+			signatures[e.ID].show(in.Properties, out)
 		}
 		list = append(list, out)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -22,6 +23,7 @@ type Call struct {
 	user       User
 	capability string
 	created    map[ID]ID // creation IDs of the whole request
+	using      map[string]bool
 	left       int
 	report     func(error)
 	then       []followUp
@@ -85,6 +87,12 @@ func (c *Call) Resolve(id ID) ID {
 
 // Created remembers the ID of a new object, so later calls can refer to it.
 func (c *Call) Created(ref, id ID) { c.created[ref] = id }
+
+// Uses reports whether this request may use a type, such as "Email". The type has
+// to be registered, and the client has to ask for its capability.
+func (c *Call) Uses(name string) bool {
+	return slices.ContainsFunc(c.server.types, func(t objectType) bool { return t.name == name && c.using[t.capability] })
+}
 
 // Limits returns the limits of the server.
 func (c *Call) Limits() Limits { return c.server.limits }
