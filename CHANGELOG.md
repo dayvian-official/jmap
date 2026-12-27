@@ -16,6 +16,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 - `mail`: `Config.MaySend` can allow other senders, such as for a colleague or to redirect a message, and an empty return address.
 - `mail`: read receipts, RFC 9007.
 - `mail`: the status of S/MIME signatures, RFC 9219, if the application checks them.
+- `jmap`: `Server.WebSocket` for RFC 8887, requests and changes over one connection. It is off by default.
 - `quotas`: RFC 9425, how much someone may store or send.
 - `jmap`: `RegisterBlobs` for RFC 9404, to make and read small files in a normal request.
 - `jmap`: `Call.Uses` tells whether the client asked for a type.

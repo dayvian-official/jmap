@@ -154,7 +154,7 @@ func (s *Server) Deliver(ctx context.Context, u User, sub Subscription, accounts
 		if len(current[id]) == 0 {
 			continue
 		}
-		if err := s.Push.post(ctx, &sub, stateChange{"StateChange", states{id: current[id]}}); err != nil {
+		if err := s.Push.post(ctx, &sub, stateChange{Type: "StateChange", Changed: states{id: current[id]}}); err != nil {
 			return err
 		}
 	}
