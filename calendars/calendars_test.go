@@ -27,6 +27,8 @@ type store struct {
 	log       []string // IDs of events that changed
 	n         int
 	sent      bool // the last change asked for messages
+	notes     []EventNotification
+	asked     string // what Find was asked for
 }
 
 type (
@@ -46,6 +48,7 @@ type (
 		account jmap.ID
 	}
 	fileStore struct{ *store }
+	noteStore struct{ *store }
 )
 
 func (s calendarStore) Get(ctx context.Context, account jmap.ID, ids []jmap.ID, _ []string) (out []Calendar, _ jmap.State, _ error) {
@@ -232,6 +235,37 @@ func (s fileStore) Download(_ context.Context, account, id jmap.ID) (io.ReadClos
 	return io.NopCloser(strings.NewReader(text)), nil
 }
 
+func (s noteStore) Get(_ context.Context, _ jmap.ID, ids []jmap.ID, _ []string) (out []EventNotification, _ jmap.State, _ error) {
+	for _, n := range s.notes {
+		if ids == nil || slices.Contains(ids, n.ID) {
+			out = append(out, n)
+		}
+	}
+	return out, "2", nil
+}
+func (s noteStore) Changes(context.Context, jmap.ID, jmap.State, int) (jmap.Changes, error) {
+	out := jmap.Changes{New: "2"}
+	for _, n := range s.notes {
+		out.Created = append(out.Created, n.ID)
+	}
+	return out, nil
+}
+func (s noteStore) State(context.Context, jmap.ID) (jmap.State, error)        { return "2", nil }
+func (s noteStore) Create(context.Context, jmap.ID, *EventNotification) error { panic("created") }
+func (s noteStore) Update(context.Context, jmap.ID, jmap.ID, func(*EventNotification) error) error {
+	panic("updated")
+}
+func (s noteStore) Destroy(_ context.Context, _, id jmap.ID) error {
+	s.notes = slices.DeleteFunc(s.notes, func(n EventNotification) bool { return n.ID == id })
+	return nil
+}
+
+// Find implements [Finder] for the storage with separate transactions.
+func (s apart) Find(ctx context.Context, account jmap.ID, after, before time.Time) ([]Event, jmap.State, error) {
+	s.asked = after.Format(time.DateOnly) + " " + before.Format(time.DateOnly)
+	return s.Get(ctx, account, nil, nil)
+}
+
 // guest is what Bob may do in most tests: read, answer and have his own alerts.
 var guest = Rights{MayReadItems: true, MayRSVP: true, MayUpdatePrivate: true}
 
@@ -265,7 +299,7 @@ func newFixture(t *testing.T, separate bool, limits Limits) fixture {
 	if separate {
 		events = apart{eventStore{s}}
 	}
-	Register(srv, Config{Calendars: calendarStore{s}, Identities: identityStore{s}, Events: events, Limits: limits, IsLocal: func(_ context.Context, account jmap.ID, address string) (bool, error) {
+	Register(srv, Config{Calendars: calendarStore{s}, Identities: identityStore{s}, Events: events, Notifications: noteStore{s}, Limits: limits, IsLocal: func(_ context.Context, account jmap.ID, address string) (bool, error) {
 		for _, name := range []string{"ann", "bob"} {
 			if account != "bob" || name == "bob" {
 				if a := strings.ToLower(address); a == "mailto:"+name+"@example.com" || a == "mailto:other-"+name+"@example.com" {

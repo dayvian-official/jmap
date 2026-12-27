@@ -3,6 +3,7 @@ package calendars
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +40,9 @@ type Config struct {
 	// The package uses the rights of the calendars to decide what someone may
 	// see and change. So Events returns every event of the account as a whole,
 	// and accepts every change.
+	//
+	// The package also does the searching, for the same reason. It loads all
+	// events for that, unless Events implements [Finder].
 	Events jmap.Reader[Event]
 
 	// IsLocal reports whether the account receives what is sent to a calendar
@@ -47,6 +51,12 @@ type Config struct {
 	// It is true for the addresses in Identities of everyone who can open the
 	// account. It can run inside a transaction of Events.
 	IsLocal func(ctx context.Context, account jmap.ID, address string) (bool, error)
+
+	// Notifications stores what each user has to hear about changes by others.
+	// See [EventNotification] for the rules. If it implements [jmap.Writer] or
+	// [jmap.Separate], clients can dismiss them, for which only Destroy is
+	// called. If it is nil, there never are any.
+	Notifications jmap.Reader[EventNotification]
 
 	// Limits has a default for every field that is zero.
 	Limits Limits
@@ -58,6 +68,7 @@ type Limits struct {
 	ParticipantsPerEvent int       // default 1,000
 	EventSize            int       // bytes of an event as JSON, default 1,000,000
 	First, Last          time.Time // of all dates in an event, default the years 1900 to 2200
+	ExpandDays           int       // that a client can search in for single dates of a series, default 370
 
 	// FixedCalendars says that clients cannot create calendars.
 	FixedCalendars bool
@@ -191,6 +202,9 @@ func Register(s *jmap.Server, c Config) {
 	if l.Last.IsZero() {
 		l.Last = time.Date(2200, 12, 31, 23, 59, 59, 0, time.UTC)
 	}
+	if l.ExpandDays <= 0 {
+		l.ExpandDays = 370
+	}
 	m := &server{c, s}
 
 	jmap.Register(s, Capability, "Calendar", jmap.Checked(c.Calendars, m.checkCalendar))
@@ -217,6 +231,17 @@ func Register(s *jmap.Server, c Config) {
 		s.Wrap("CalendarEvent/copy", m.withAccess)
 	}
 
+	jmap.RegisterQuery(s, "CalendarEvent", querier{view{m, c.Events}})
+	s.Wrap("CalendarEvent/query", withQueryOptions)
+	s.Wrap("CalendarEvent/queryChanges", withQueryOptions)
+
+	notes := m.notifications()
+	jmap.Register(s, Capability, "CalendarEventNotification", notes)
+	if storage.CanWrite(notes) {
+		s.Wrap("CalendarEventNotification/set", jmap.WithOnlyDestroy)
+	}
+	jmap.RegisterQuery(s, "CalendarEventNotification", storage.Querier(notes, newNotificationSearch))
+
 	s.Describe(Capability, nil, func(a jmap.Account) any {
 		var most *int
 		if l.CalendarsPerEvent > 0 {
@@ -226,7 +251,7 @@ func Register(s *jmap.Server, c Config) {
 			"maxCalendarsPerEvent":     most,
 			"minDateTime":              jmap.UTCDate{Time: l.First},
 			"maxDateTime":              jmap.UTCDate{Time: l.Last},
-			"maxExpandedQueryDuration": "PT0S",
+			"maxExpandedQueryDuration": fmt.Sprintf("P%dD", l.ExpandDays),
 			"maxParticipantsPerEvent":  l.ParticipantsPerEvent,
 			"mayCreateCalendar":        storage.CanWrite(c.Calendars) && !a.ReadOnly && !l.FixedCalendars,
 		}

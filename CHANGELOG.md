@@ -5,7 +5,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new min
 ## Unreleased
 
 - `contacts`: RFC 9610, with address books, cards (RFC 9553), search and copying.
-- `calendars`: calendars, identities and events of JSCalendar 2.0, with repeating, time zones and sharing. This follows drafts. Searching comes later.
+- `calendars`: calendars, identities and events of JSCalendar 2.0, with repeating, time zones and sharing. They can be searched, also for single dates, and there are notifications about changes by others. This follows drafts.
 - `WithDestroyFirst` for types where a client can replace one object by another.
 - `principals`: RFC 9670, with people, groups and rooms, notifications, and checks for sharing.
 - `jmap`: `User.Principals`, `Account.Owner`, `Account.Unlisted`, `Server.DescribeUser`, `Server.AccountInfo` and `WithOnlyDestroy`.

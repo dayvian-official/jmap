@@ -45,22 +45,37 @@ type Occurrence struct {
 // zone is for an event without a time zone. The error is [ErrCannotExpand] if
 // there are more than max dates, or if they cannot be calculated.
 func (e *Event) Occurrences(zone *time.Location, after, before time.Time, max int) ([]Occurrence, error) {
-	start, end, err := e.Times(zone)
-	if err != nil {
-		return nil, err
-	}
 	var out []Occurrence
-	add1 := func(o Occurrence) error {
-		if !o.Start.Before(before) || !o.End.After(after) {
-			return nil
-		}
+	err := e.each(zone, after, before, func(o Occurrence) error {
 		if out = append(out, o); len(out) > max {
 			return ErrCannotExpand
 		}
 		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(out, func(a, b Occurrence) int {
+		return cmp.Or(a.Start.Compare(b.Start), cmp.Compare(a.ID, b.ID))
+	})
+	return out, nil
+}
+
+// each calls found for the dates that Occurrences returns, in no order, until it
+// returns an error.
+func (e *Event) each(zone *time.Location, after, before time.Time, found func(Occurrence) error) error {
+	start, end, err := e.Times(zone)
+	if err != nil {
+		return err
+	}
+	add1 := func(o Occurrence) error {
+		if !o.Start.Before(before) || !o.End.After(after) {
+			return nil
+		}
+		return found(o)
 	}
 	if !e.Repeats() {
-		return out, add1(Occurrence{e.RecurrenceID, start, end})
+		return add1(Occurrence{e.RecurrenceID, start, end})
 	}
 
 	for id := range e.RecurrenceOverrides {
@@ -70,14 +85,14 @@ func (e *Event) Occurrences(zone *time.Location, after, before time.Time, max in
 		}
 		one, err := e.timesOf(id, patch)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		start, end, err := one.Times(zone)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := add1(Occurrence{id, start, end}); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
@@ -93,7 +108,7 @@ func (e *Event) Occurrences(zone *time.Location, after, before time.Time, max in
 	}
 	for id, err := range e.dates(from) {
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if id > to {
 			break
@@ -104,16 +119,13 @@ func (e *Event) Occurrences(zone *time.Location, after, before time.Time, max in
 		one := Event{Start: id, TimeZone: e.TimeZone, Duration: e.Duration}
 		start, end, err := one.Times(zone)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := add1(Occurrence{id, start, end}); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	slices.SortFunc(out, func(a, b Occurrence) int {
-		return cmp.Or(a.Start.Compare(b.Start), cmp.Compare(a.ID, b.ID))
-	})
-	return out, nil
+	return nil
 }
 
 // dates returns the dates of the rule, or only the start if there is no rule.
