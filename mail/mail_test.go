@@ -420,7 +420,7 @@ func TestEnvelope(t *testing.T) {
 			}
 		}
 		got := ""
-		e, err := m.envelope(msg, c.who, given)
+		e, _, err := m.envelope(msg, c.who, given)
 		if refused, ok := err.(*jmap.Error); ok {
 			got = refused.Type
 		} else if c.want != "" {
@@ -439,6 +439,7 @@ func TestEnvelope(t *testing.T) {
 func FuzzParse(f *testing.F) {
 	f.Add([]byte("From: \"A\" <a@x>, g: b@y;\r\nSubject: =?utf-8?q?=C3=A9?=\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n--b\r\n\r\nhi\r\n--b\r\nContent-Type: text/html\r\n\r\n<b>x</b>\r\n--b--"))
 	f.Add([]byte("Content-Type: text/plain; charset=euc-kr; name*0*=a'b'%41; name*1=x\nContent-Transfer-Encoding: base64\n\nvsiz5w=="))
+	f.Add([]byte("Content-Type: multipart/report; boundary=b\n\n--b\n\nhi\n--b\nContent-Type: message/disposition-notification\n\nDisposition: manual-action/mdn-sent-manually; displayed\n--b--"))
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		m, err := Parse(raw)
 		if err != nil {
@@ -462,6 +463,7 @@ func FuzzParse(f *testing.F) {
 		}
 		highlight(m.Text(), []string{"a"}, maxSnippet)
 		withoutFields(raw, "bcc")
+		m.receipt()
 	})
 }
 

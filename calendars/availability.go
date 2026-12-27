@@ -296,6 +296,9 @@ func (m *server) parse(ctx context.Context, c *jmap.Call) (any, error) {
 	parsed := map[jmap.ID]any{}
 	var missing, bad []jmap.ID
 	size := 0
+	for i, id := range in.IDs {
+		in.IDs[i] = c.Resolve(id)
+	}
 	for _, id := range slices.Compact(slices.Sorted(slices.Values(in.IDs))) {
 		events, err := m.parseFile(ctx, account.ID, id)
 		if errors.Is(err, jmap.ErrNotFound) {

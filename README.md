@@ -85,7 +85,8 @@ mail.Register(srv, mail.Config{
 
 - Your storage keeps the raw message in `Blobs`, and facts such as folders and keywords in a `mail.Email`. The library does the rest: header fields, parts, attachments, character sets, previews and new messages.
 - When mail arrives, call `mail.Parse`. Store its `Summary()`, so that a list loads fast, and use its `Text()` for your search index.
-- Before sending, the library checks that the identity allows the addresses, that the recipients are valid, and removes Bcc. Your `Submissions` puts the result in a queue.
+- Before sending, the library checks that the identity allows the addresses, that the recipients are valid, and removes Bcc. Your `Submissions` puts the result in a queue. `Config.MaySend` can allow more, such as sending for a colleague or redirecting a message.
+- `Config.Receipts` adds read receipts (RFC 9007).
 - HTML in a message comes from strangers. The library does not clean it, so a client must do that before showing it.
 
 Try it with `go run ./examples/mail`, and sign in as `alice@example.com` with the password `demo`. That server keeps everything in memory and only delivers to its own two users.

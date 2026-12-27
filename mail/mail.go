@@ -41,6 +41,14 @@ type Config struct {
 	// Submissions sends messages. It is needed if Identities is set.
 	Submissions Submissions
 
+	// MaySend decides about a message with an address that the identity does not
+	// have. That happens when someone sends for another person, or redirects a
+	// message, which keeps its From. If it is nil, all of these are refused.
+	MaySend func(ctx context.Context, account jmap.ID, s Sending) (bool, error)
+
+	// Receipts sends read receipts. It is optional, and needs Identities.
+	Receipts Receipts
+
 	// Vacation is optional. It must return one [VacationResponse] with the ID
 	// "singleton", and implement [jmap.Writer] so clients can change it.
 	Vacation jmap.Reader[VacationResponse]
@@ -123,6 +131,8 @@ func Register(s *jmap.Server, c Config) {
 		panic("mail: Mailboxes, Threads and Emails are required")
 	case (c.Identities == nil) != (c.Submissions == nil):
 		panic("mail: Identities and Submissions belong together")
+	case c.Receipts != nil && c.Identities == nil:
+		panic("mail: Receipts needs Identities")
 	}
 	l := &c.Limits
 	def := func(v *int, d int) {
@@ -168,6 +178,9 @@ func Register(s *jmap.Server, c Config) {
 	})
 	if c.Submissions != nil {
 		m.registerSubmissions(s)
+	}
+	if c.Receipts != nil {
+		m.registerReceipts(s)
 	}
 	if c.Vacation != nil {
 		jmap.Register(s, VacationCapability, "VacationResponse", vacation(c.Vacation))
