@@ -20,6 +20,7 @@ type Defaulter interface{ SetDefaults() }
 type kind struct {
 	id    []int
 	props map[string]property
+	other []int // the map with all other properties, or nil
 }
 
 type property struct {
@@ -44,7 +45,14 @@ func describe(t reflect.Type) kind {
 		if len(f.Index) > 1 {
 			panic(fmt.Sprintf("jmap: %v embeds a struct, which is not supported", t))
 		}
-		name, _, _ := strings.Cut(tag, ",")
+		name, options, _ := strings.Cut(tag, ",")
+		if name == "" && slices.Contains(strings.Split(options, ","), "embed") {
+			if f.Type.Kind() != reflect.Map || f.Type.Elem() != reflect.TypeFor[jsontext.Value]() || k.other != nil {
+				panic(fmt.Sprintf("jmap: %v.%s can only be one map[string]jsontext.Value", t, f.Name))
+			}
+			k.other = f.Index
+			continue
+		}
 		if name == "" {
 			name = f.Name
 		}
@@ -111,7 +119,15 @@ func (k kind) assign(v reflect.Value, values object, find lookup) (bad []string)
 	for _, name := range sortedKeys(values) {
 		p, ok := k.props[name]
 		if !ok {
-			bad = append(bad, name)
+			if k.other == nil {
+				bad = append(bad, name)
+			} else {
+				value := values[name]
+				if isNull(value) {
+					value = nil
+				}
+				k.setOther(v, name, value)
+			}
 			continue
 		}
 		field, raw := v.Elem().FieldByIndex(p.index), values[name]
@@ -129,6 +145,27 @@ func (k kind) assign(v reflect.Value, values object, find lookup) (bad []string)
 		}
 	}
 	return bad
+}
+
+// setOther stores a property that the struct has no field for. The map is
+// replaced, because a store may still use the old one. A nil value removes the
+// property.
+func (k kind) setOther(v reflect.Value, name string, value jsontext.Value) {
+	field := v.Elem().FieldByIndex(k.other)
+	m := reflect.MakeMap(field.Type())
+	for key, val := range field.Seq2() {
+		m.SetMapIndex(key, val)
+	}
+	var val reflect.Value // the zero Value deletes the key
+	if value != nil {
+		val = reflect.ValueOf(value.Clone())
+	}
+	m.SetMapIndex(reflect.ValueOf(name).Convert(field.Type().Key()), val)
+	if m.Len() == 0 {
+		field.SetZero()
+		return
+	}
+	field.Set(m)
 }
 
 func nullable(t reflect.Type) bool {

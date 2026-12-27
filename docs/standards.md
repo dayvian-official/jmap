@@ -26,7 +26,7 @@ The suite does not cover everything, and it tests the library together with the 
 | 5.1 `/get` | Yes |
 | 5.2 `/changes` | Yes |
 | 5.3 `/set` | Yes, except the swap described below |
-| 5.4 `/copy` | Only for emails |
+| 5.4 `/copy` | Yes, for every type with `jmap.RegisterCopy`. Emails and contacts have it |
 | 5.5 `/query` | Yes. A filter has at most 250 parts and 10 levels |
 | 5.6 `/queryChanges` | Yes, if the storage supports it |
 | 6 Uploads, downloads, `Blob/copy` | Yes. How long unused files stay, and who may read them, is up to the storage |
@@ -71,10 +71,35 @@ The suite does not cover everything, and it tests the library together with the 
 - `Mailbox/query` with `sortAsTree` looks at the first 100 levels.
 - Attached messages can be opened up to eight levels deep.
 
+## RFC 9610 · contacts
+
+There is no public test suite for contacts. The tests in [examples/contacts](../examples/contacts) and [contacts](../contacts) cover the rules below. No app was tried yet.
+
+| Section | Status |
+|---|---|
+| 1.4 Capability | Yes |
+| 2 Address books | Yes, with `onDestroyRemoveContents` and `onSuccessSetIsDefault`. What happens to the cards in one is up to the storage |
+| 2 `shareWith` | The library checks that someone may share, and gives no right that they do not have. Applying it is up to the storage. Principals (RFC 9670) are not there yet |
+| 3 Cards | Yes. One `uid` for each account is up to the storage |
+| 3.3 Searching and sorting | All conditions and all five properties to sort on. It ignores capitals and accents and finds parts of words. The storage can do it instead |
+| 3.5 Photos | Yes. The library looks at the file itself, and knows JPEG, PNG, GIF, WebP, BMP and ICO |
+| 3.6 `ContactCard/copy` | Yes, with the photos |
+
+**RFC 9553, the cards.** Every property of version 1.0 is checked, also inside `localizations`. Properties of vendors and unknown ones are kept, unless their name differs only in capitals from a known one.
+
+**Known differences**
+
+- A card without `uid`, `@type` or `version` gets them, although the standard requires them. The examples in RFC 9610 leave them out too.
+- `updated` is set when a card changes, unless the client gives another value.
+- An empty text or 0 counts as a property that is not there. So `"pref": 0` is taken out, and an empty `name` of a nickname is refused.
+- An email address only needs an `@`, and a time zone, country or language is not looked up in a list.
+- A change is not refused for a mistake that was in the card before.
+- A photo in a `data:` URI is accepted as it is. Giving it a `blobId` is up to the storage.
+- A card has a maximum size, `Limits.CardSize`. All its languages together can have 5 MB, and one call can use 1,000 files.
+
 ## Other standards
 
 - **RFC 8291**, encrypted push: yes, tested with the example in the RFC.
 - **RFC 8292 and 9749**, signed push: yes, if the application sets a key.
 - **RFC 2047, 2231 and 5322**, names, subjects and file names in messages: yes. Character sets are the ones that browsers support. For others the library guesses, and sets `isEncodingProblem`.
 
-RFC 9610 (contacts) follows later.

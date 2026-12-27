@@ -269,6 +269,15 @@ func copyBlobs(ctx context.Context, c *Call) (any, error) {
 	}{from.ID, to.ID, copied, failed})
 }
 
+// CopyBlob copies a file to another account and returns its new ID. Use it in
+// methods of your own, inside a call.
+func (s *Server) CopyBlob(ctx context.Context, from, to, id ID) (ID, error) {
+	if s.Blobs == nil {
+		return "", ErrNotFound
+	}
+	return copyBlob(ctx, s, from, to, id)
+}
+
 func copyBlob(ctx context.Context, s *Server, from, to, id ID) (ID, error) {
 	if !id.Valid() {
 		return "", ErrNotFound

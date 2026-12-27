@@ -12,7 +12,7 @@ go test -race ./...
 ```
 
 - Add a test that fails without your change.
-- If a requirement of RFC 8620 or 8621 now works differently, update [docs/standards.md](docs/standards.md).
+- If a requirement of RFC 8620, 8621, 9553 or 9610 now works differently, update [docs/standards.md](docs/standards.md).
 - The root package only uses the standard library. Ask before you add a dependency elsewhere.
 - Do not copy code or tests from projects without a compatible licence. The public JMAP test suite has no licence, so we run it and do not copy it.
 - Only use invented data, with domains such as `example.com`. Never add names, addresses, mail or code from a real product or person.

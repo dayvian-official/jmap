@@ -51,6 +51,7 @@ type Server struct {
 	limits       Limits
 	started      bool
 	methods      map[string]method
+	objects      map[string]any // the *objects of each type that clients can change
 	caps         map[string]capability
 	types        []objectType
 	mux          *http.ServeMux
@@ -136,6 +137,7 @@ func (s *Server) init() {
 		return
 	}
 	s.caps = map[string]capability{CoreCapability: {}}
+	s.objects = map[string]any{}
 	s.methods = map[string]method{"Core/echo": {CoreCapability, echo}, "Blob/copy": {CoreCapability, copyBlobs}}
 }
 

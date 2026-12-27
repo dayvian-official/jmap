@@ -11,49 +11,8 @@ import (
 	"github.com/dayvian-official/jmap"
 )
 
-// Words splits a text that someone looks for. Every word must be found, and a
-// piece in single or double quotes counts as one word (RFC 8621, section
-// 4.4.1).
-func Words(search string) []string {
-	var out []string
-	r := []rune(search)
-	for i := 0; i < len(r); {
-		if unicode.IsSpace(r[i]) {
-			i++
-			continue
-		}
-		var w strings.Builder
-		if q := r[i]; (q == '"' || q == '\'') && closes(r[i+1:], q) {
-			for i++; r[i] != q; i++ {
-				if r[i] == '\\' {
-					i++
-				}
-				w.WriteRune(r[i])
-			}
-			i++
-		} else {
-			for ; i < len(r) && !unicode.IsSpace(r[i]); i++ {
-				w.WriteRune(r[i])
-			}
-		}
-		if s := strings.TrimSpace(w.String()); s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// closes reports whether a quote ends, which an apostrophe does not.
-func closes(r []rune, q rune) bool {
-	for i := 0; i < len(r); i++ {
-		if r[i] == '\\' {
-			i++
-		} else if r[i] == q {
-			return true
-		}
-	}
-	return false
-}
+// Words splits a text that someone looks for. See [jmap.Words].
+func Words(search string) []string { return jmap.Words(search) }
 
 const (
 	maxTerms    = 50
