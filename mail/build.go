@@ -612,12 +612,17 @@ func safeAddress(s string) bool {
 		return false
 	}
 	if s[0] == '"' {
-		p := scanner{s: s}
-		p.quoted()
-		if p.i < 2 || s[p.i-1] != '"' {
-			return false
+		end := 1
+		for end < len(s) && s[end] != '"' {
+			if s[end] == '\\' {
+				end++ // the next character is escaped, also if it is a quote
+			}
+			end++
 		}
-		s = s[p.i:]
+		if end >= len(s) {
+			return false // the quote never ends
+		}
+		s = s[end+1:]
 	}
 	if i := strings.LastIndex(s, "@["); i >= 0 && strings.HasSuffix(s, "]") && !strings.ContainsAny(s[i+2:len(s)-1], `[]\`) {
 		s = s[:i]
