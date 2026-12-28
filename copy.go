@@ -156,7 +156,7 @@ func (o *objects[T]) copy(ctx context.Context, c *Call, name string, prepare fun
 	var s *setter[T]
 	var answer jsontext.Value
 	err = o.write(context.WithValue(ctx, isCopyKey{}, true), to.ID, func(tx Tx[T]) (err error) {
-		s = &setter[T]{o: o, c: c, tx: tx, created: map[ID]ID{}, out: setResult{NotCreated: maps.Clone(refused)}}
+		s = &setter[T]{ctx: ctx, o: o, c: c, tx: tx, created: map[ID]ID{}, out: setResult{NotCreated: maps.Clone(refused)}}
 		if s.out.OldState, err = tx.State(); err != nil {
 			return err
 		}

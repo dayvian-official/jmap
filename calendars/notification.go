@@ -48,9 +48,11 @@ type Person struct {
 }
 
 // data returns the event without what is personal or only about this account.
-func (e *Event) data() (map[string]any, error) {
+func (e *Event) data(work *int) (map[string]any, error) {
 	c := *e
-	c.TakePersonal()
+	if _, err := c.takePersonal(work); err != nil {
+		return nil, err
+	}
 	o, err := toMap(&c)
 	for _, name := range []string{"id", "baseEventId", "calendarIds", "isOrigin", "isDraft", "useDefaultAlerts"} {
 		delete(o, name)
@@ -69,7 +71,7 @@ func (a *access) fill(n *EventNotification) (bool, error) {
 		if err != nil || shown == nil {
 			return nil, err
 		}
-		return shown.data()
+		return shown.data(a.work)
 	}
 	first, last := cmp.Or(n.Before, n.After), cmp.Or(n.After, n.Before)
 	if first == nil {
@@ -161,6 +163,9 @@ func (n notes) Get(ctx context.Context, account jmap.ID, ids []jmap.ID, properti
 	}
 	var out []EventNotification
 	for _, one := range found {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err // the client is gone
+		}
 		if ok, err := a.fill(&one); err != nil {
 			return nil, "", err
 		} else if ok {

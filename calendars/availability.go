@@ -126,7 +126,9 @@ func (m *server) busy(ctx context.Context, s *Schedule, after, before time.Time,
 			}
 			if shown != nil {
 				if !s.Own {
-					shown.takePersonal(a.work)
+					if _, err := shown.takePersonal(a.work); err != nil {
+						return nil, jmap.ErrTooLarge
+					}
 				}
 				shown.CalendarIDs = maps.Clone(shown.CalendarIDs)
 				maps.DeleteFunc(shown.CalendarIDs, func(id jmap.ID, _ bool) bool { return a.calendars[id] == nil || !a.calendars[id].MyRights.MayReadItems })

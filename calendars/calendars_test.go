@@ -698,6 +698,18 @@ func TestManyDates(t *testing.T) {
 	f.set("bob", `"update": {"`+id+`": {"recurrenceOverrides": {}}}`)
 }
 
+// Without the personal change this event does not repeat any more.
+func TestPersonalOnStart(t *testing.T) {
+	e := parse(t, `"start": "2026-01-05T09:00:00", "recurrenceOverrides": {"2026-01-05T09:00:00": {"color": "red"}}`)
+	p := e.TakePersonal()
+	if e.Repeats() {
+		t.Error("left:", e.RecurrenceOverrides)
+	}
+	if e.AddPersonal(p); string(e.RecurrenceOverrides["2026-01-05T09:00:00"]["color"]) != `"red"` {
+		t.Error("lost:", e.RecurrenceOverrides)
+	}
+}
+
 func TestPersonal(t *testing.T) {
 	e := parse(t, `"title": "x", "color": "red", "alerts": {"a": {"trigger": {"offset": "PT0S"}}}, "recurrenceRule": {"frequency": "daily", "count": 3},
 		"recurrenceOverrides": {"2026-01-06T09:00:00": {"color": "blue"}, "2026-01-07T09:00:00": {"title": "y", "alerts/a/action": "email"}, "2026-02-01T09:00:00": {"color": "blue"}}`)

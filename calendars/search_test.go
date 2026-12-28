@@ -1,6 +1,7 @@
 package calendars
 
 import (
+	"context"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -104,6 +105,48 @@ func TestSearchLimit(t *testing.T) {
 	}
 	f.call("ann", "CalendarEvent/query", `"filter": {"after": "2027-01-01T00:00:00"}`, `"cannotCalculateOccurrences"`)
 	f.call("ann", "CalendarEvent/query", `"filter": {"title": "x"}`, `"ids":[]`)
+}
+
+// Dates on which only something personal is different are looked for in the rule.
+func TestPersonalLimit(t *testing.T) {
+	f := newFixture(t, false, Limits{})
+	var dates []string
+	for i := range 10 {
+		dates = append(dates, fmt.Sprintf(`"2026-01-04T20:3%d:00": {"color": "red"}`, i))
+	}
+	hard := `"recurrenceRule": {"frequency": "secondly", "count": 1000000}, "recurrenceOverrides": {` + strings.Join(dates, ",") + `}`
+	var updates []string
+	last := ""
+	for range 7 {
+		last = f.put(`"calendarIds": {"home": true}, "start": "2026-01-01T00:00:00"`)
+		updates = append(updates, `"`+last+`": {`+hard+`}`)
+	}
+	plain := f.put(`"calendarIds": {"home": true}, "start": "2026-01-01T00:00:00"`)
+	updates = append(updates, `"`+plain+`": {"title": "Lunch"}`)
+	got := f.set("ann", `"update": {`+strings.Join(updates, ",")+`}`, `"updated":{"e1"`, `"`+plain+`":{`, `"notUpdated":{"`, `"`+last+`":{"type":"cannotCalculateOccurrences"`)
+	if _, refused, _ := strings.Cut(got, `"notUpdated"`); strings.Contains(refused, `"`+plain+`"`) || strings.Contains(refused, `"e1"`) {
+		t.Error(got)
+	}
+}
+
+// A set stops when the client is gone.
+func TestSetGone(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	f := newFixture(t, true, Limits{}, func(c *Config, _ *jmap.Server) {
+		c.IsLocal = func(context.Context, jmap.ID, *Event) (bool, error) {
+			cancel()
+			return true, nil
+		}
+	})
+	one := `{"calendarIds": {"home": true}, "start": "2026-01-01T00:00:00", "organizerCalendarAddress": "mailto:ann@example.com", "participants": {"a": {"calendarAddress": "mailto:ann@example.com", "isOwner": true}}}`
+	body := `{"using": ["urn:ietf:params:jmap:core", "` + Capability + `"], "methodCalls": [["CalendarEvent/set", {"accountId": "ann", "create": {"a": ` + one + `, "b": ` + one + `, "c": ` + one + `}}, "0"]]}`
+	r := httptest.NewRequestWithContext(ctx, "POST", "/jmap/api", strings.NewReader(body))
+	r.SetBasicAuth("ann", "")
+	r.Header.Set("Content-Type", "application/json")
+	f.srv.ServeHTTP(httptest.NewRecorder(), r)
+	if n := len(f.events["ann"]); n != 1 {
+		t.Error(n, "events after the client was gone")
+	}
 }
 
 // The same for single dates by their ID, and for all calls in a request together.

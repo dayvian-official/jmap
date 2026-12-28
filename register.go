@@ -356,7 +356,7 @@ func (o *objects[T]) set(ctx context.Context, c *Call) (any, error) {
 	var s *setter[T]
 	err = o.write(ctx, a.ID, func(tx Tx[T]) error {
 		// A repeated transaction starts from nothing.
-		s = &setter[T]{o: o, c: c, tx: tx, created: map[ID]ID{}, out: setResult{AccountID: a.ID}}
+		s = &setter[T]{ctx: ctx, o: o, c: c, tx: tx, created: map[ID]ID{}, out: setResult{AccountID: a.ID}}
 		s.standard, _ = ctx.Value(setDefaultKey{}).(ID)
 		s.onlyDestroy = ctx.Value(onlyDestroyKey{}) != nil
 		s.first = ctx.Value(destroyFirstKey{}) != nil
@@ -382,6 +382,7 @@ func (o *objects[T]) set(ctx context.Context, c *Call) (any, error) {
 
 // setter runs one /set inside a transaction.
 type setter[T any] struct {
+	ctx     context.Context
 	o       *objects[T]
 	c       *Call
 	tx      Tx[T]
@@ -507,6 +508,11 @@ func withNulls(v any) (jsontext.Value, error) {
 func (s *setter[T]) outcome(err error) (*Error, error) {
 	if err == nil {
 		s.changed = true
+	}
+	if gone := s.ctx.Err(); gone != nil {
+		return nil, gone // nobody waits for the rest
+	}
+	if err == nil {
 		return nil, nil
 	}
 	if e, ok := errors.AsType[*Error](err); ok {
