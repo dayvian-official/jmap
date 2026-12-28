@@ -299,10 +299,10 @@ func newFixture(t *testing.T, separate bool, limits Limits, change ...func(*Conf
 	if separate {
 		events = apart{eventStore{s}}
 	}
-	config := Config{Calendars: calendarStore{s}, Identities: identityStore{s}, Events: events, Notifications: noteStore{s}, Limits: limits, IsLocal: func(_ context.Context, account jmap.ID, address string) (bool, error) {
+	config := Config{Calendars: calendarStore{s}, Identities: identityStore{s}, Events: events, Notifications: noteStore{s}, Limits: limits, IsLocal: func(_ context.Context, account jmap.ID, e *Event) (bool, error) {
 		for _, name := range []string{"ann", "bob"} {
 			if account != "bob" || name == "bob" {
-				if a := strings.ToLower(address); a == "mailto:"+name+"@example.com" || a == "mailto:other-"+name+"@example.com" {
+				if a := strings.ToLower(e.OrganizerCalendarAddress); a == "mailto:"+name+"@example.com" || a == "mailto:other-"+name+"@example.com" {
 					return true, nil
 				}
 			}
@@ -552,6 +552,28 @@ func TestPrivacy(t *testing.T) {
 		copyTo(file, `"alreadyExists"`, `"existingId"`)
 		f.call("bob", "CalendarEvent/copy", `"fromAccountId": "bob", "accountId": "ann", "create": {"k": {"id": "`+fmt.Sprint("e", f.n)+`", "uid": "new", "calendarIds": {"team": true}, "privacy": "private", "links": null, "recurrenceOverrides": null}}`, `"notCreated":{"k"`)
 	})
+}
+
+// The calendars of an account can belong to several people, and then only storage
+// knows who may see what, and where the answers go.
+func TestStorageDecides(t *testing.T) {
+	for _, separate := range []bool{false, true} {
+		f := newFixture(t, separate, Limits{}, func(c *Config, _ *jmap.Server) {
+			c.HidesPrivate = true
+			c.IsLocal = func(_ context.Context, _ jmap.ID, e *Event) (bool, error) {
+				return e.CalendarIDs["team"] == (e.OrganizerCalendarAddress == "mailto:other-bob@example.com"), nil
+			}
+		})
+		start := `"start": "2026-01-05T09:00:00", "duration": "PT1H", "title": "Doctor", `
+		for _, privacy := range []string{"private", "secret"} {
+			f.get("bob", f.put(start+`"calendarIds": {"team": true}, "privacy": "`+privacy+`"`), "null", "Doctor", `"isOrigin":true`)
+		}
+		f.get("bob", f.put(start+`"calendarIds": {"team": true}, "organizerCalendarAddress": "mailto:bob@example.com", "participants": {"b": {"calendarAddress": "mailto:bob@example.com"}}`), "null", `"isOrigin":false`)
+		f.set("bob", `"create": {"x": {`+start+`"calendarIds": {"team": true}, "privacy": "private", "participants": {"c": {"calendarAddress": "mailto:cat@example.net"}}}}`,
+			`"organizerCalendarAddress":"mailto:other-bob@example.com"`, `"isOrigin":true`)
+		f.set("ann", `"create": {"x": {`+start+`"calendarIds": {"work": true}, "participants": {"c": {"calendarAddress": "mailto:cat@example.net"}}}}`,
+			`"organizerCalendarAddress":"mailto:ann@example.com"`)
+	}
 }
 
 func TestRights(t *testing.T) {

@@ -129,7 +129,7 @@ func (m *server) busy(ctx context.Context, s *Schedule, after, before time.Time,
 		if err != nil {
 			return nil, err
 		}
-		err = e.each(a.zone(e, s.TimeZone), after, before, func(o Occurrence) error {
+		err = e.each(a.zone(e, s.TimeZone), after, before, nil, func(o Occurrence) error {
 			if count++; count > maxFound {
 				return ErrCannotExpand
 			}

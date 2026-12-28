@@ -151,9 +151,10 @@ There is no public test suite for this either. The tests are in [principals](../
 - A rule with another calendar, such as `"rscale": "hebrew"`, is kept, but its dates cannot be calculated.
 - A second 60 never matches, because Go has no leap seconds.
 - Calculating the dates of one rule stops with `cannotCalculateOccurrences` after about a million steps.
-- A search for single dates stops with `cannotCalculateOccurrences` if there are more than 10,000, or if one event is too much work. The error names that event. Other searches count such an event as a match.
+- A search for single dates stops with `cannotCalculateOccurrences` if there are more than 10,000, or if one event is too much work. The error names that event. Other searches count such an event as a match. All searches stop when their events together need more than about five million steps.
 - An open connection does not repeat an alert that a client missed. Clients should also calculate them.
 - If events with the same UID get another `privacy` in one call, and one of them is refused for another reason, the others still change.
+- With `Config.HidesPrivate`, storage decides who may see private events.
 - `CalendarEvent/changes` lists an event that became secret as destroyed. It does so again when the owner changes it later.
 - All dates that differ from one series together can have 20 MB, counted with a copy of the event for each.
 

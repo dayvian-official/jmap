@@ -46,7 +46,7 @@ type Occurrence struct {
 // there are more than max dates, or if they cannot be calculated.
 func (e *Event) Occurrences(zone *time.Location, after, before time.Time, max int) ([]Occurrence, error) {
 	var out []Occurrence
-	err := e.each(zone, after, before, func(o Occurrence) error {
+	err := e.each(zone, after, before, nil, func(o Occurrence) error {
 		if out = append(out, o); len(out) > max {
 			return ErrCannotExpand
 		}
@@ -62,8 +62,8 @@ func (e *Event) Occurrences(zone *time.Location, after, before time.Time, max in
 }
 
 // each calls found for the dates that Occurrences returns, in no order, until it
-// returns an error.
-func (e *Event) each(zone *time.Location, after, before time.Time, found func(Occurrence) error) error {
+// returns an error. work is nil, or how much several events may take together.
+func (e *Event) each(zone *time.Location, after, before time.Time, work *int, found func(Occurrence) error) error {
 	start, end, err := e.Times(zone)
 	if err != nil {
 		return err
@@ -78,6 +78,9 @@ func (e *Event) each(zone *time.Location, after, before time.Time, found func(Oc
 		return add1(Occurrence{e.RecurrenceID, start, end})
 	}
 
+	if work != nil {
+		*work -= len(e.RecurrenceOverrides)
+	}
 	for id := range e.RecurrenceOverrides {
 		patch := e.RecurrenceOverrides[id]
 		if patch.excluded() {
@@ -106,7 +109,7 @@ func (e *Event) each(zone *time.Location, after, before time.Time, found func(Oc
 	if len(to) != len(localLayout) {
 		to = "9999-12-31T23:59:59"
 	}
-	for id, err := range e.dates(from) {
+	for id, err := range e.dates(from, work) {
 		if err != nil {
 			return err
 		}
@@ -129,11 +132,11 @@ func (e *Event) each(zone *time.Location, after, before time.Time, found func(Oc
 }
 
 // dates returns the dates of the rule, or only the start if there is no rule.
-func (e *Event) dates(from LocalTime) func(func(LocalTime, error) bool) {
+func (e *Event) dates(from LocalTime, work *int) func(func(LocalTime, error) bool) {
 	if e.RecurrenceRule == nil {
 		return func(yield func(LocalTime, error) bool) { yield(e.Start, nil) }
 	}
-	return e.RecurrenceRule.Dates(e.Start, from)
+	return e.RecurrenceRule.walk(e.Start, from, work)
 }
 
 // timesOf returns an event with only what is needed to know when a date of the
@@ -183,7 +186,7 @@ func (e *Event) Instance(id LocalTime) (*Event, error) {
 
 // has reports whether the rule gives this date.
 func (e *Event) has(id LocalTime) (bool, error) {
-	for date, err := range e.dates(id) {
+	for date, err := range e.dates(id, nil) {
 		if err != nil || date >= id {
 			return date == id && err == nil, err
 		}

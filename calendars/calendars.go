@@ -52,12 +52,21 @@ type Config struct {
 	// events for that, unless Events implements [Finder].
 	Events jmap.Reader[Event]
 
-	// IsLocal reports whether the account receives what is sent to a calendar
-	// address, such as "mailto:ann@example.com". That decides whether an event
-	// is an invitation from elsewhere, so the answer is the same for every user.
-	// It is true for the addresses in Identities of everyone who can open the
-	// account. It can run inside a transaction of Events.
-	IsLocal func(ctx context.Context, account jmap.ID, address string) (bool, error)
+	// HidesPrivate says that Events itself decides who may see private events:
+	// it leaves out the others, also in Changes, and the package shows all that
+	// it returns. This is for an account with calendars of several people.
+	// Without it, only the owner of the account sees them, and other people see
+	// when they are, as the draft says.
+	HidesPrivate bool
+
+	// IsLocal reports whether the answers to an event come to the account: they
+	// go to its OrganizerCalendarAddress, such as "mailto:ann@example.com", which
+	// is not empty. An event for which this is false is an invitation from
+	// elsewhere, so the answer is the same for every user. It is true for the
+	// addresses in Identities of everyone who can open the account. It runs for
+	// every event that a client reads, and can run inside a transaction of
+	// Events.
+	IsLocal func(ctx context.Context, account jmap.ID, e *Event) (bool, error)
 
 	// Notifications stores what each user has to hear about changes by others.
 	// See [EventNotification] for the rules. If it implements [jmap.Writer] or
@@ -367,6 +376,11 @@ func checkIdentity(_ context.Context, _ jmap.ID, _, after *ParticipantIdentity) 
 // isOwn reports whether the account belongs to the user.
 func isOwn(ctx context.Context, account jmap.ID) bool {
 	return slices.ContainsFunc(jmap.UserFrom(ctx).Accounts, func(a jmap.Account) bool { return a.ID == account && a.Personal })
+}
+
+// own reports whether the user may see every private event that Events returns.
+func (m *server) own(ctx context.Context, account jmap.ID) bool {
+	return m.HidesPrivate || isOwn(ctx, account)
 }
 
 // dateID is the ID of one date of a series: that of the series, and the date

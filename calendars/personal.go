@@ -121,7 +121,7 @@ func (e *Event) inRule(dates []LocalTime) map[LocalTime]bool {
 		want[date] = true
 	}
 	last := slices.Max(dates)
-	for date, err := range e.dates(slices.Min(dates)) {
+	for date, err := range e.dates(slices.Min(dates), nil) {
 		if err != nil || date > last {
 			break
 		}
