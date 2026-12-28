@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change the API.
 
+## 0.2.1 (2026-12-28)
+
+- `calendars`: the calls of one request together may only take a limited number of steps to calculate dates. Before, only a search had a limit for all its events, so `CalendarEvent/get` with single dates of many series could keep the server busy.
+- `calendars`: reading events and free and busy times stops when the client is gone.
+- `contacts`, `calendars`, `mail`: `ErrDuplicate` also has a description.
+
 ## 0.2.0 (2026-12-28)
 
 Programs for 0.1.1 work without changes.

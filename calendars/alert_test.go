@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -190,6 +191,13 @@ func TestAvailability(t *testing.T) {
 	f.call("ann", "Principal/getAvailability", `"id": "p1", "utcStart": "2026-01-05T00:00:00Z", "utcEnd": "2026-07-05T00:00:00Z"`, "tooLarge")
 	f.call("ann", "Principal/getAvailability", `"id": "p1", "utcStart": "2026-01-05T00:00:00Z", "utcEnd": "2026-01-05T00:00:00Z"`, "invalidArguments")
 	f.call("ann", "Principal/getAvailability", `"id": "p1"`, "invalidArguments")
+	// Each of these series is just within what one rule may take.
+	hard := event("busy", `, "recurrenceRule": {"frequency": "secondly", "count": 300000}`)
+	hard.Start, hard.Duration = "2026-01-01T12:00:00", ""
+	s.Events = []Event{hard}
+	ask("ann", "", `"list":[]`)
+	s.Events = slices.Repeat([]Event{hard}, 10)
+	ask("ann", "", `"tooLarge"`)
 	refuse = jmap.ErrForbidden
 	ask("ann", "", `"type":"forbidden"`)
 	refuse = jmap.ErrNotFound

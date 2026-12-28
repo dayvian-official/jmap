@@ -36,7 +36,11 @@ func isPersonal(path string) bool {
 
 // TakePersonal removes what is personal from the event and returns it. Updated
 // is that of the event, so if nothing else changed, keep it only for this user.
-func (e *Event) TakePersonal() Personal {
+func (e *Event) TakePersonal() Personal { return e.takePersonal(nil) }
+
+// takePersonal takes from the work that is left. Without any, dates can stay on
+// which nothing is different.
+func (e *Event) takePersonal(work *int) Personal {
 	p := Personal{e.Keywords, e.Color, e.FreeBusyStatus, e.UseDefaultAlerts, e.Alerts, e.Updated, nil}
 	e.Keywords, e.Color, e.FreeBusyStatus, e.UseDefaultAlerts, e.Alerts = nil, "", "", false, nil
 	dates := maps.Clone(e.RecurrenceOverrides) // someone else can have the same map
@@ -62,7 +66,7 @@ func (e *Event) TakePersonal() Personal {
 			empty = append(empty, date)
 		}
 	}
-	for date := range e.inRule(empty) {
+	for date := range e.inRule(empty, work) {
 		delete(dates, date)
 	}
 	if len(dates) == 0 {
@@ -86,7 +90,7 @@ func (e *Event) AddPersonal(p Personal) {
 	if dates == nil {
 		dates = map[LocalTime]Patch{}
 	}
-	inRule := e.inRule(sorted(p.Overrides))
+	inRule := e.inRule(sorted(p.Overrides), nil)
 	for date, mine := range p.Overrides {
 		patch, ok := dates[date]
 		if patch.excluded() || !ok && !inRule[date] {
@@ -104,12 +108,13 @@ func (e *Event) AddPersonal(p Personal) {
 }
 
 // inRule returns which of these dates the series has without an override for
-// them. It leaves out dates that would take too long to calculate.
-func (e *Event) inRule(dates []LocalTime) map[LocalTime]bool {
+// them. It leaves out dates that would take too long to calculate, also because
+// no work is left.
+func (e *Event) inRule(dates []LocalTime, work *int) map[LocalTime]bool {
 	in := map[LocalTime]bool{}
 	if len(dates) <= 10 {
 		for _, date := range dates {
-			if ok, err := e.has(date); ok && err == nil {
+			if ok, err := e.has(date, work); ok && err == nil {
 				in[date] = true
 			}
 		}
@@ -121,7 +126,7 @@ func (e *Event) inRule(dates []LocalTime) map[LocalTime]bool {
 		want[date] = true
 	}
 	last := slices.Max(dates)
-	for date, err := range e.dates(slices.Min(dates), nil) {
+	for date, err := range e.dates(slices.Min(dates), work) {
 		if err != nil || date > last {
 			break
 		}

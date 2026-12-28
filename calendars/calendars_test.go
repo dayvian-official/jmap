@@ -451,7 +451,7 @@ func TestEvents(t *testing.T) {
 		f.get("ann", in, "null", `"isOrigin":false`, `"updated":"2020-01-01T00:00:00Z"`, `!"sequence"`)
 
 		// Events with the same UID.
-		f.set("ann", `"create": {"y": {"calendarIds": {"work": true}, "uid": "in", "start": "2026-01-05T09:00:00"}}`, `"alreadyExists"`, `"existingId":"`+in+`"`)
+		f.set("ann", `"create": {"y": {"calendarIds": {"work": true}, "uid": "in", "start": "2026-01-05T09:00:00"}}`, `"An event with this uid exists already."`, `"alreadyExists"`, `"existingId":"`+in+`"`)
 		f.set("ann", `"destroy": ["`+in+`"], "create": {"y": {"calendarIds": {"work": true}, "uid": "in", "recurrenceId": "2026-01-05T09:00:00", "start": "2026-01-05T09:00:00"},
 			"z": {"calendarIds": {"work": true}, "uid": "in", "recurrenceId": "2026-01-06T09:00:00", "start": "2026-01-06T09:00:00"}}`, `"created":{"y"`, `"z":{`, `!"notCreated":{`)
 		one, two := fmt.Sprint("e", f.n-1), fmt.Sprint("e", f.n)

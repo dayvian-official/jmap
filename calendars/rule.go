@@ -16,6 +16,9 @@ import (
 // much work.
 var ErrCannotExpand = &jmap.Error{Type: "cannotCalculateOccurrences"}
 
+// errTooMuch is about all events in a request together.
+var errTooMuch = &jmap.Error{Type: ErrCannotExpand.Type, Description: "the dates of all events together are too much work"}
+
 // maxWork limits how many periods, days and dates are looked at for one rule. A
 // day of its own counts twice.
 const maxWork = 1_000_000

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dayvian-official/jmap"
+	"github.com/dayvian-official/jmap/internal/work"
 )
 
 // PrincipalInfo is what a principal has in its Capabilities for [Capability], in
@@ -85,7 +86,7 @@ func (m *server) availability(ctx context.Context, c *jmap.Call) (any, error) {
 }
 
 func (m *server) busy(ctx context.Context, s *Schedule, after, before time.Time, details bool, properties []string) ([]busyPeriod, error) {
-	a := &access{m: m, ctx: ctx, account: s.Account, own: s.Own, calendars: map[jmap.ID]*Calendar{}, me: map[string]bool{}}
+	a := &access{m: m, ctx: ctx, account: s.Account, own: s.Own, calendars: map[jmap.ID]*Calendar{}, me: map[string]bool{}, work: work.Left(ctx)}
 	for i := range s.Calendars {
 		a.calendars[s.Calendars[i].ID] = &s.Calendars[i]
 	}
@@ -108,6 +109,12 @@ func (m *server) busy(ctx context.Context, s *Schedule, after, before time.Time,
 	count := 0
 	for i := range s.Events {
 		e := &s.Events[i]
+		if err := ctx.Err(); err != nil {
+			return nil, err // the client is gone
+		}
+		if e.Repeats() && *a.work <= 0 {
+			return nil, jmap.ErrTooLarge
+		}
 		if e.Privacy == "secret" && !s.Own {
 			continue
 		}
@@ -119,7 +126,7 @@ func (m *server) busy(ctx context.Context, s *Schedule, after, before time.Time,
 			}
 			if shown != nil {
 				if !s.Own {
-					shown.TakePersonal()
+					shown.takePersonal(a.work)
 				}
 				shown.CalendarIDs = maps.Clone(shown.CalendarIDs)
 				maps.DeleteFunc(shown.CalendarIDs, func(id jmap.ID, _ bool) bool { return a.calendars[id] == nil || !a.calendars[id].MyRights.MayReadItems })
@@ -129,7 +136,13 @@ func (m *server) busy(ctx context.Context, s *Schedule, after, before time.Time,
 		if err != nil {
 			return nil, err
 		}
-		err = e.each(a.zone(e, s.TimeZone), after, before, nil, func(o Occurrence) error {
+		var shownPlain []byte
+		if shown != nil {
+			if shownPlain, err = shown.plain(); err != nil {
+				return nil, err
+			}
+		}
+		err = e.each(a.zone(e, s.TimeZone), after, before, a.work, func(o Occurrence) error {
 			if count++; count > maxFound {
 				return ErrCannotExpand
 			}
@@ -150,10 +163,11 @@ func (m *server) busy(ctx context.Context, s *Schedule, after, before time.Time,
 			}
 			at := *shown
 			if e.Repeats() {
-				made, err := shown.dateEvent(o.ID)
+				made, err := shown.instance(shownPlain, o.ID) // the series has the date, or it was not found
 				if err != nil {
 					return err
 				}
+				made.setBase(shown.ID, o.ID)
 				at = *made
 			}
 			at.UTCStart, at.UTCEnd = &p.Start, &p.End

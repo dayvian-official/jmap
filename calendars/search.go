@@ -10,6 +10,7 @@ import (
 
 	"github.com/dayvian-official/jmap"
 	"github.com/dayvian-official/jmap/internal/storage"
+	"github.com/dayvian-official/jmap/internal/work"
 )
 
 // Finder is an optional addition to Events, so that a search in some days does
@@ -42,15 +43,12 @@ type Filter struct {
 const (
 	maxWords = 100    // in one search
 	maxFound = 10_000 // single dates in one search
-
-	// maxSearch is like maxWork, for all events in one search.
-	maxSearch = 5 * maxWork
 )
 
 type queryOptions struct {
 	expand bool // single dates instead of series
 	zone   *time.Location
-	work   *int // what is left of maxSearch
+	work   *int // what is left for this request
 }
 
 type queryOptionsKey struct{}
@@ -146,7 +144,7 @@ type querier struct{ view }
 
 func (q querier) list(ctx context.Context, account jmap.ID, filter *jmap.Filter[Filter], sort []jmap.Sort) ([]jmap.ID, jmap.State, error) {
 	o, _ := ctx.Value(queryOptionsKey{}).(queryOptions)
-	o.work = new(maxSearch)
+	o.work = work.Left(ctx)
 	for _, by := range sort {
 		if !slices.Contains([]string{"id", "uid", "start", "created", "updated"}, by.Property) {
 			return nil, "", jmap.ErrUnsupportedSort
@@ -172,8 +170,8 @@ func (q querier) list(ctx context.Context, account jmap.ID, filter *jmap.Filter[
 	var found []match
 	for i := range events {
 		e := &events[i]
-		if *o.work <= 0 {
-			return nil, "", &jmap.Error{Type: ErrCannotExpand.Type, Description: "the dates of all events together are too much work"}
+		if e.Repeats() && *o.work <= 0 {
+			return nil, "", errTooMuch
 		}
 		if o.expand {
 			if found, err = o.dates(e, f.Condition, found); err != nil {

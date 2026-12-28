@@ -13,6 +13,7 @@ import (
 
 	"github.com/dayvian-official/jmap"
 	"github.com/dayvian-official/jmap/internal/jsobject"
+	"github.com/dayvian-official/jmap/internal/work"
 )
 
 // access is what the user may do in one account.
@@ -24,6 +25,7 @@ type access struct {
 	calendars  map[jmap.ID]*Calendar
 	identities []ParticipantIdentity
 	me         map[string]bool // their addresses
+	work       *int            // what is left for this request
 }
 
 type accessKey struct{}
@@ -52,7 +54,7 @@ func (m *server) access(ctx context.Context, account jmap.ID) (*access, error) {
 	if a, ok := ctx.Value(accessKey{}).(*access); ok && a.account == account {
 		return a, nil
 	}
-	a := &access{m: m, ctx: ctx, account: account, own: m.own(ctx, account), calendars: map[jmap.ID]*Calendar{}, me: map[string]bool{}}
+	a := &access{m: m, ctx: ctx, account: account, own: m.own(ctx, account), calendars: map[jmap.ID]*Calendar{}, me: map[string]bool{}, work: work.Left(ctx)}
 	all, _, err := m.Calendars.Get(ctx, account, nil, nil)
 	if err != nil {
 		return nil, err
@@ -309,6 +311,9 @@ func (v view) Get(ctx context.Context, account jmap.ID, ids []jmap.ID, propertie
 	}
 	out := make([]Event, 0, len(found))
 	for i := range found {
+		if err := ctx.Err(); err != nil {
+			return nil, "", err // the client is gone
+		}
 		e, err := a.show(&found[i])
 		if err != nil {
 			return nil, "", err
@@ -320,7 +325,12 @@ func (v view) Get(ctx context.Context, account jmap.ID, ids []jmap.ID, propertie
 		if ids == nil {
 			want = []LocalTime{""}
 		}
-		inRule := e.inRule(slices.DeleteFunc(slices.Clone(want), func(date LocalTime) bool { return date == "" }))
+		look := slices.DeleteFunc(slices.Clone(want), func(date LocalTime) bool { return date == "" || e.RecurrenceOverrides[date] != nil })
+		inRule := e.inRule(look, a.work)
+		if len(look) > 0 && *a.work <= 0 {
+			// Not a part, or a date that is there looks as if it is gone.
+			return nil, "", &jmap.Error{Type: jmap.ErrRequestTooLarge.Type, Description: errTooMuch.Description}
+		}
 		plain, err := e.plain()
 		if err != nil {
 			return nil, "", err
@@ -349,14 +359,17 @@ func (v view) Get(ctx context.Context, account jmap.ID, ids []jmap.ID, propertie
 }
 
 // dateEvent returns one date of a series with the ID that clients know it by.
-func (e *Event) dateEvent(date LocalTime) (*Event, error) {
-	one, err := e.Instance(date)
+func (e *Event) dateEvent(date LocalTime, work *int) (*Event, error) {
+	one, err := e.find(date, work)
 	if err != nil {
 		return nil, err
 	}
-	base := e.ID
-	one.ID, one.BaseEventID = dateID(base, date), &base
+	one.setBase(e.ID, date)
 	return one, nil
+}
+
+func (e *Event) setBase(base jmap.ID, date LocalTime) {
+	e.ID, e.BaseEventID = dateID(base, date), &base
 }
 
 // fit applies the arguments of CalendarEvent/get.
