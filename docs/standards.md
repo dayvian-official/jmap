@@ -152,7 +152,7 @@ There is no public test suite for this either. The tests are in [principals](../
 - A second 60 never matches, because Go has no leap seconds.
 - Calculating the dates of one rule stops with `cannotCalculateOccurrences` after about a million steps.
 - A search for single dates stops with `cannotCalculateOccurrences` if there are more than 10,000, or if one event is too much work. The error names that event. Other searches count such an event as a match.
-- Everything that one request calculates together may take about five million steps. After that, `CalendarEvent/get` for single dates stops with `requestTooLarge`, `Principal/getAvailability` with `tooLarge`, and other calls with `cannotCalculateOccurrences`. What storage calculates itself, such as with `AddPersonal`, does not count.
+- Everything that one request calculates together may take about five million steps. After that, `CalendarEvent/get` for single dates stops with `requestTooLarge`, `Principal/getAvailability` with `tooLarge`, and other calls with `cannotCalculateOccurrences`. What storage calculates itself, with `AddPersonal`, `TakePersonal` or `Instance`, does not count.
 - An open connection does not repeat an alert that a client missed. Clients should also calculate them.
 - If events with the same UID get another `privacy` in one call, and one of them is refused for another reason, the others still change.
 - With `Config.HidesPrivate`, storage decides who may see private events.

@@ -36,11 +36,17 @@ func isPersonal(path string) bool {
 
 // TakePersonal removes what is personal from the event and returns it. Updated
 // is that of the event, so if nothing else changed, keep it only for this user.
-func (e *Event) TakePersonal() Personal { return e.takePersonal(nil) }
+//
+// It can calculate dates of the series. What that takes is limited for one
+// event, and does not count for the limit of a request.
+func (e *Event) TakePersonal() Personal {
+	p, _ := e.takePersonal(nil)
+	return p
+}
 
-// takePersonal takes from the work that is left. Without any, dates can stay on
-// which nothing is different.
-func (e *Event) takePersonal(work *int) Personal {
+// takePersonal takes from the work that is left. With an error, dates can still
+// be in the event on which nothing is different.
+func (e *Event) takePersonal(work *int) (Personal, error) {
 	p := Personal{e.Keywords, e.Color, e.FreeBusyStatus, e.UseDefaultAlerts, e.Alerts, e.Updated, nil}
 	e.Keywords, e.Color, e.FreeBusyStatus, e.UseDefaultAlerts, e.Alerts = nil, "", "", false, nil
 	dates := maps.Clone(e.RecurrenceOverrides) // someone else can have the same map
@@ -66,18 +72,19 @@ func (e *Event) takePersonal(work *int) Personal {
 			empty = append(empty, date)
 		}
 	}
-	for date := range e.inRule(empty, work) {
+	inRule, err := e.inRule(empty, work)
+	for date := range inRule {
 		delete(dates, date)
 	}
 	if len(dates) == 0 {
 		dates = nil
 	}
 	e.RecurrenceOverrides = dates
-	return p
+	return p, err
 }
 
 // AddPersonal is the opposite of TakePersonal. It leaves out dates that the
-// series does not have any more.
+// series does not have any more. For the work that this takes, see TakePersonal.
 func (e *Event) AddPersonal(p Personal) {
 	e.Keywords, e.Color, e.FreeBusyStatus, e.UseDefaultAlerts, e.Alerts = p.Keywords, p.Color, p.FreeBusyStatus, p.UseDefaultAlerts, p.Alerts
 	if p.Updated != nil && (e.Updated == nil || p.Updated.After(e.Updated.Time)) {
@@ -90,7 +97,7 @@ func (e *Event) AddPersonal(p Personal) {
 	if dates == nil {
 		dates = map[LocalTime]Patch{}
 	}
-	inRule := e.inRule(sorted(p.Overrides), nil)
+	inRule, _ := e.inRule(sorted(p.Overrides), nil)
 	for date, mine := range p.Overrides {
 		patch, ok := dates[date]
 		if patch.excluded() || !ok && !inRule[date] {
@@ -108,17 +115,29 @@ func (e *Event) AddPersonal(p Personal) {
 }
 
 // inRule returns which of these dates the series has without an override for
-// them. It leaves out dates that would take too long to calculate, also because
-// no work is left.
-func (e *Event) inRule(dates []LocalTime, work *int) map[LocalTime]bool {
-	in := map[LocalTime]bool{}
-	if len(dates) <= 10 {
+// them. It leaves out dates that would take too long to calculate. The error is
+// errTooMuch if no work is left, and then dates can be missing.
+func (e *Event) inRule(dates []LocalTime, work *int) (in map[LocalTime]bool, err error) {
+	in = map[LocalTime]bool{}
+	if len(dates) == 0 {
+		return in, nil
+	}
+	if work != nil && e.RecurrenceRule != nil {
+		defer func() {
+			if *work <= 0 {
+				err = errTooMuch
+			}
+		}()
+	}
+	// With a count every search begins at the start, and without one it can begin
+	// near the date.
+	if len(dates) <= 10 && (e.RecurrenceRule == nil || e.RecurrenceRule.Count == nil) {
 		for _, date := range dates {
 			if ok, err := e.has(date, work); ok && err == nil {
 				in[date] = true
 			}
 		}
-		return in
+		return in, nil
 	}
 	// Someone can send very many dates, so go through the rule only once.
 	want := map[LocalTime]bool{}
@@ -134,7 +153,7 @@ func (e *Event) inRule(dates []LocalTime, work *int) map[LocalTime]bool {
 			in[date] = true
 		}
 	}
-	return in
+	return in, nil
 }
 
 // Diff returns the patch that turns one event into another, for example for an

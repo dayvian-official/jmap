@@ -337,7 +337,7 @@ func (h *pushMethods) set(ctx context.Context, c *Call) (any, error) {
 		return nil, err
 	}
 	o := &objects[pushObject]{kind: h.kind, separate: true}
-	s := &setter[pushObject]{o: o, c: c, tx: &pushTx{ctx, h.p, c.user}, created: map[ID]ID{}}
+	s := &setter[pushObject]{ctx: ctx, o: o, c: c, tx: &pushTx{ctx, h.p, c.user}, created: map[ID]ID{}}
 	if err := s.run(&args); err != nil {
 		return nil, err
 	}

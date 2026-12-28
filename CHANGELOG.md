@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change the API.
 
+## 0.2.2 (2026-12-28)
+
+- `calendars`: the limit of 0.2.1 also counts looking for dates on which only something personal is different, when an event changes and in notifications. Before, one `CalendarEvent/set` could still keep the server busy for minutes.
+- `jmap`: a set or copy stops when the client is gone.
+
 ## 0.2.1 (2026-12-28)
 
 - `calendars`: the calls of one request together may only take a limited number of steps to calculate dates. Before, only a search had a limit for all its events, so `CalendarEvent/get` with single dates of many series could keep the server busy.

@@ -519,9 +519,9 @@ func (a *access) mergeDates(before, shown, after, out *Event, private, rsvp bool
 	if len(raw)*len(all) > maxOverridden {
 		return jmap.Invalid("it is too large", "recurrenceOverrides")
 	}
-	inRule := before.inRule(sorted(all), a.work) // they cannot change the rule
-	if len(all) > 0 && *a.work <= 0 {
-		return errTooMuch
+	inRule, err := before.inRule(sorted(all), a.work) // they cannot change the rule
+	if err != nil {
+		return err
 	}
 	for _, date := range sorted(all) {
 		was, had := shown.RecurrenceOverrides[date]
@@ -646,9 +646,11 @@ func (a *access) answers(e *Event, was, is, all map[jmap.ID]Participant) (map[jm
 }
 
 // content returns what counts as a change of the event for everyone.
-func (e *Event) content() (map[string]any, error) {
+func (e *Event) content(work *int) (map[string]any, error) {
 	c := *e
-	c.TakePersonal()
+	if _, err := c.takePersonal(work); err != nil {
+		return nil, err
+	}
 	o, err := toMap(&c)
 	for _, name := range []string{"calendarIds", "isDraft", "isOrigin", "updated", "sequence"} {
 		delete(o, name)
@@ -686,11 +688,11 @@ func (t tx) finish(before, e *Event) error {
 		}
 	}
 	if before != nil && e.IsOrigin && e.Sequence <= before.Sequence {
-		was, err := before.content()
+		was, err := before.content(t.a.work)
 		if err != nil {
 			return err
 		}
-		is, err := e.content()
+		is, err := e.content(t.a.work)
 		if err != nil {
 			return err
 		}

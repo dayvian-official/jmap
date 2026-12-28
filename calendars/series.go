@@ -164,7 +164,7 @@ func (e *Event) timesOf(id LocalTime, patch Patch) (*Event, error) {
 
 // Instance returns one date of a series as an event of its own, with what is
 // different on that date. It returns [jmap.ErrNotFound] if the series does not
-// have the date.
+// have the date. For the work that this takes, see [Event.TakePersonal].
 func (e *Event) Instance(id LocalTime) (*Event, error) { return e.find(id, nil) }
 
 // find is Instance, and takes from the work that is left.

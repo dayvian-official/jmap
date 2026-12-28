@@ -326,8 +326,8 @@ func (v view) Get(ctx context.Context, account jmap.ID, ids []jmap.ID, propertie
 			want = []LocalTime{""}
 		}
 		look := slices.DeleteFunc(slices.Clone(want), func(date LocalTime) bool { return date == "" || e.RecurrenceOverrides[date] != nil })
-		inRule := e.inRule(look, a.work)
-		if len(look) > 0 && *a.work <= 0 {
+		inRule, err := e.inRule(look, a.work)
+		if err != nil {
 			// Not a part, or a date that is there looks as if it is gone.
 			return nil, "", &jmap.Error{Type: jmap.ErrRequestTooLarge.Type, Description: errTooMuch.Description}
 		}
