@@ -2,6 +2,7 @@ package calendars
 
 import (
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,52 @@ func TestSearchLimit(t *testing.T) {
 	}
 	f.call("ann", "CalendarEvent/query", `"filter": {"after": "2027-01-01T00:00:00"}`, `"cannotCalculateOccurrences"`)
 	f.call("ann", "CalendarEvent/query", `"filter": {"title": "x"}`, `"ids":[]`)
+}
+
+// The same for single dates by their ID, and for all calls in a request together.
+func TestDateLimit(t *testing.T) {
+	f := newFixture(t, false, Limits{})
+	var far []string
+	for range 7 {
+		// This date is just within what one rule may take.
+		id := f.put(`"calendarIds": {"work": true}, "start": "2026-01-01T00:00:00", "recurrenceRule": {"frequency": "secondly", "count": 1000000}`)
+		far = append(far, `"`+id+`_20260104T203500"`)
+	}
+	plain := f.put(`"calendarIds": {"work": true}, "title": "Lunch", "start": "2026-01-01T00:00:00"`)
+	send := func(calls ...string) string {
+		body := `{"using": ["urn:ietf:params:jmap:core", "` + Capability + `"], "methodCalls": [` + strings.Join(calls, ",") + `]}`
+		r := httptest.NewRequest("POST", "/jmap/api", strings.NewReader(body))
+		r.SetBasicAuth("ann", "")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		f.srv.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	get := func(ids ...string) string {
+		return `["CalendarEvent/get", {"accountId": "ann", "properties": ["title"], "ids": [` + strings.Join(ids, ",") + `]}, "0"]`
+	}
+	if got := send(get(far[0])); !strings.Contains(got, `"id":`+far[0]) {
+		t.Error("one date:", got)
+	}
+	if got := send(get(far...)); !strings.Contains(got, `"requestTooLarge"`) || strings.Contains(got, `"list"`) {
+		t.Error("many dates:", got)
+	}
+
+	var calls []string
+	for _, id := range far {
+		calls = append(calls, get(id))
+	}
+	calls = append(calls, get(`"`+plain+`"`),
+		`["CalendarEvent/set", {"accountId": "ann", "update": {`+far[0]+`: {"title": "x"}}}, "0"]`)
+	got := send(calls...)
+	for _, want := range []string{`"id":` + far[0], `"requestTooLarge"`, `"title":"Lunch"`, `"notUpdated":{` + far[0] + `:{"type":"cannotCalculateOccurrences"`} {
+		if !strings.Contains(got, want) {
+			t.Error("many calls: no", want, "in", got)
+		}
+	}
+	if strings.Contains(got, `"id":`+far[6]) {
+		t.Error("many calls: no limit in", got)
+	}
 }
 
 func TestNotifications(t *testing.T) {

@@ -86,7 +86,7 @@ var ErrHasContents = &jmap.Error{Type: "addressBookHasContents"}
 // ErrDuplicate refuses a card because the account has another one with the same
 // UID.
 func ErrDuplicate(existing jmap.ID) error {
-	return &jmap.Error{Type: "alreadyExists", Extra: map[string]any{"existingId": existing}}
+	return &jmap.Error{Type: "alreadyExists", Description: "A contact with this uid exists already.", Extra: map[string]any{"existingId": existing}}
 }
 
 type removeContentsKey struct{}

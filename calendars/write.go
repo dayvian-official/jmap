@@ -181,7 +181,7 @@ func (t tx) answer(e, stored *Event, date LocalTime) error {
 		return nil
 	}
 	if date != "" {
-		if shown, err = shown.dateEvent(date); err != nil {
+		if shown, err = shown.dateEvent(date, t.a.work); err != nil {
 			return err
 		}
 	}
@@ -218,7 +218,7 @@ func (t tx) Update(id jmap.ID, change func(*Event) error) error {
 				return err
 			}
 		} else {
-			was, err := shown.dateEvent(date)
+			was, err := shown.dateEvent(date, t.a.work)
 			if err != nil {
 				return err
 			}
@@ -232,7 +232,7 @@ func (t tx) Update(id jmap.ID, change func(*Event) error) error {
 			if err := t.a.useUTC(was, &sent); err != nil {
 				return err
 			}
-			if err := after.setDate(date, &sent); err != nil {
+			if err := after.setDate(date, &sent, t.a.work); err != nil {
 				return err
 			}
 		}
@@ -312,7 +312,7 @@ func (t tx) exclude(base jmap.ID, date LocalTime) error {
 		if err != nil {
 			return err
 		}
-		inRule, err := next.has(date)
+		inRule, err := next.has(date, t.a.work)
 		if err != nil {
 			return err
 		}
@@ -337,7 +337,7 @@ func (t tx) exclude(base jmap.ID, date LocalTime) error {
 }
 
 // setDate changes the series so that one date of it becomes the given event.
-func (e *Event) setDate(date LocalTime, one *Event) error {
+func (e *Event) setDate(date LocalTime, one *Event, work *int) error {
 	plain := *e
 	plain.RecurrenceOverrides = maps.Clone(e.RecurrenceOverrides)
 	delete(plain.RecurrenceOverrides, date)
@@ -361,7 +361,7 @@ func (e *Event) setDate(date LocalTime, one *Event) error {
 		name, _, _ := strings.Cut(path, "/")
 		return jmap.Invalid("one date of a series cannot change "+path, name)
 	}
-	inRule, err := e.has(date)
+	inRule, err := e.has(date, work)
 	if err != nil {
 		return err
 	}
@@ -519,7 +519,10 @@ func (a *access) mergeDates(before, shown, after, out *Event, private, rsvp bool
 	if len(raw)*len(all) > maxOverridden {
 		return jmap.Invalid("it is too large", "recurrenceOverrides")
 	}
-	inRule := before.inRule(sorted(all)) // they cannot change the rule
+	inRule := before.inRule(sorted(all), a.work) // they cannot change the rule
+	if len(all) > 0 && *a.work <= 0 {
+		return errTooMuch
+	}
 	for _, date := range sorted(all) {
 		was, had := shown.RecurrenceOverrides[date]
 		is, has := after.RecurrenceOverrides[date]
@@ -913,7 +916,7 @@ func (t tx) unique(before, e *Event) error {
 // ErrDuplicate refuses an event because the account has another one with the same
 // UID. [Register] does this for everything that clients send.
 func ErrDuplicate(existing jmap.ID) error {
-	return &jmap.Error{Type: "alreadyExists", Extra: map[string]any{"existingId": existing}}
+	return &jmap.Error{Type: "alreadyExists", Description: "An event with this uid exists already.", Extra: map[string]any{"existingId": existing}}
 }
 
 // prepareCopy gives the other account its own files.

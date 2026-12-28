@@ -105,7 +105,7 @@ var (
 
 // ErrDuplicate refuses a message that the account already has.
 func ErrDuplicate(existing jmap.ID) error {
-	return &jmap.Error{Type: "alreadyExists", Extra: map[string]any{"existingId": existing}}
+	return &jmap.Error{Type: "alreadyExists", Description: "This message is there already.", Extra: map[string]any{"existingId": existing}}
 }
 
 // Thread is a conversation.

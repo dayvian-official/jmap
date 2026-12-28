@@ -141,7 +141,7 @@ func TestCards(t *testing.T) {
 	alice.set(`"update": {"c1": {"emails/0/address": "nothing"}, "c9": {}}`, `"notUpdated":{"c1":{"description":"emails/0/address is not an email address","properties":["emails"],"type":"invalidProperties"},"c9":{"type":"notFound"}}`)
 	alice.set(`"update": {"c1": {"addressBookIds/b1": null}}`, `"properties":["addressBookIds"]`)
 	alice.set(`"create": {"x": {"uid": "u"}, "y": {"addressBookIds": {"b7": true}}, "z": {"addressBookIds": {"b1": false}}}`, `!"created":{`, `"x":{`, `"y":{`, `"z":{`)
-	alice.set(`"create": {"x": {"uid": "u", "addressBookIds": {"b1": true}}, "y": {"uid": "u", "addressBookIds": {"b1": true}}}`, `"y":{"existingId":"c2","type":"alreadyExists"}`)
+	alice.set(`"create": {"x": {"uid": "u", "addressBookIds": {"b1": true}}, "y": {"uid": "u", "addressBookIds": {"b1": true}}}`, `"y":{"description":"A contact with this uid exists already.","existingId":"c2","type":"alreadyExists"}`)
 	bob.set(`"destroy": ["c1"]`, `accountNotFound`)
 	alice.set(`"destroy": ["c1"]`, `"destroyed":["c1"]`)
 }
@@ -190,7 +190,7 @@ func TestCopy(t *testing.T) {
 	copyTo("team", `"create": {"k": {"id": "c1"}}, "ifInState": "9"`, `stateMismatch`)
 	copyTo("team", `"create": {"k": {"addressBookIds": {"b1": true}}, "l": {"id": "c1", "keywords": 3}}`, `"k":{"description":"the ID of the original is required"`, `"properties":["keywords"]`, `"created":null`)
 	copyTo("team", `"create": {"k": {"id": "c1", "keywords": {"b": true}, "language": null}}, "ifInState": "0"`, `"created":{"k":{"id":"c1"}}`, `"newState":"1"`, `"oldState":"0"`)
-	copyTo("team", `"create": {"k": {"id": "c1"}}`, `"k":{"existingId":"c1","type":"alreadyExists"}`)
+	copyTo("team", `"create": {"k": {"id": "c1"}}`, `"k":{"description":"A contact with this uid exists already.","existingId":"c1","type":"alreadyExists"}`)
 	alice.call(`["ContactCard/get", {"accountId": "team"}, "1"]`, `"created":"2020-01-01T00:00:00Z"`, `"keywords":{"b":true}`)
 	alice.call(`["ContactCard/copy", {"fromAccountId": "bob", "accountId": "alice", "create": {}}, "0"]`, `fromAccountNotFound`)
 }

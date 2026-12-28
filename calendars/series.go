@@ -165,13 +165,16 @@ func (e *Event) timesOf(id LocalTime, patch Patch) (*Event, error) {
 // Instance returns one date of a series as an event of its own, with what is
 // different on that date. It returns [jmap.ErrNotFound] if the series does not
 // have the date.
-func (e *Event) Instance(id LocalTime) (*Event, error) {
+func (e *Event) Instance(id LocalTime) (*Event, error) { return e.find(id, nil) }
+
+// find is Instance, and takes from the work that is left.
+func (e *Event) find(id LocalTime, work *int) (*Event, error) {
 	patch, ok := e.RecurrenceOverrides[id]
 	if patch.excluded() || !e.Repeats() || !id.Valid() {
 		return nil, jmap.ErrNotFound
 	}
 	if !ok {
-		if has, err := e.has(id); err != nil {
+		if has, err := e.has(id, work); err != nil {
 			return nil, err
 		} else if !has {
 			return nil, jmap.ErrNotFound
@@ -185,8 +188,8 @@ func (e *Event) Instance(id LocalTime) (*Event, error) {
 }
 
 // has reports whether the rule gives this date.
-func (e *Event) has(id LocalTime) (bool, error) {
-	for date, err := range e.dates(id, nil) {
+func (e *Event) has(id LocalTime, work *int) (bool, error) {
+	for date, err := range e.dates(id, work) {
 		if err != nil || date >= id {
 			return date == id && err == nil, err
 		}

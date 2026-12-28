@@ -10,6 +10,8 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+
+	"github.com/dayvian-official/jmap/internal/work"
 )
 
 type arguments = map[string]jsontext.Value
@@ -111,7 +113,7 @@ func (s *Server) answer(r *http.Request, u User, body []byte) (*apiResponse, *re
 	if created == nil {
 		created = map[ID]ID{}
 	}
-	ctx := WithUser(r.Context(), u)
+	ctx := work.With(WithUser(r.Context(), u))
 	refs := references{budget: s.limits.SizeRequest, largest: s.limits.SizeRequest}
 	responses := make([]invocation, 0, len(req.MethodCalls))
 	left := s.limits.SizeResponse
