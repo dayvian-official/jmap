@@ -2,7 +2,9 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change the API.
 
-## Unreleased
+## 0.2.0 (2026-12-28)
+
+Programs for 0.1.1 work without changes.
 
 - `contacts`: RFC 9610, with address books, cards (RFC 9553), search and copying.
 - `calendars`: calendars, identities and events of JSCalendar 2.0, with repeating, time zones and sharing. They can be searched, also for single dates, and there are notifications about changes by others, alerts, and free and busy times. This follows drafts.
