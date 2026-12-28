@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change the API.
 
-## Unreleased
+## 0.2.3 (2026-12-28)
 
 - `jmap`: `Push.Client` and `NewPushClient`, for a server that has to send pushes in its own way, such as through a proxy. Without it nothing changes.
 
