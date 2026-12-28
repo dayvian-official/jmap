@@ -6,7 +6,7 @@ import (
 )
 
 // SetPushClient lets tests reach a server on this computer.
-func (p *Push) SetPushClient(c *http.Client) { p.client = c }
+func (p *Push) SetPushClient(c *http.Client) { p.Client = c }
 
 // SetEventGap makes tests faster.
 func (s *Server) SetEventGap(d time.Duration) { s.start(); s.eventGap = d }

@@ -49,8 +49,13 @@ type Push struct {
 	// subscription. The default is 30 days, and the minimum 48 hours.
 	MaxAge time.Duration
 
+	// Client sends the messages, or nil for one that only connects to public
+	// addresses, takes at most 10 seconds and follows no redirect. A client of
+	// your own has to do all of that itself, because every user chooses an
+	// address. Start from [NewPushClient] to change only one thing.
+	Client *http.Client
+
 	public string
-	client *http.Client
 
 	mu      sync.Mutex
 	created map[string][]time.Time
@@ -113,8 +118,8 @@ func (p *Push) start(s *Server) {
 		p.public = base64.RawURLEncoding.EncodeToString(b)
 		s.caps[vapidCapability] = capability{server: map[string]string{"applicationServerKey": p.public}}
 	}
-	if p.client == nil {
-		p.client = newPushClient()
+	if p.Client == nil {
+		p.Client = NewPushClient()
 	}
 	p.created = map[string][]time.Time{}
 	h := &pushMethods{p: p, kind: describe(reflect.TypeFor[pushObject]())}
