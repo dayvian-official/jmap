@@ -89,7 +89,7 @@ func TestIsPublic(t *testing.T) {
 
 // The real client must not reach this computer, by address or by name.
 func TestPushClientRefusesPrivateAddresses(t *testing.T) {
-	c := newPushClient()
+	c := NewPushClient()
 	for _, target := range []string{"https://127.0.0.1:1/", "https://[::1]:1/", "https://localhost:1/", "https://169.254.169.254/latest/meta-data/", "https://2130706433:1/"} {
 		_, err := c.Post(target, "application/json", http.NoBody)
 		if err == nil || !strings.Contains(err.Error(), errPrivateAddress.Error()) && !strings.Contains(err.Error(), "no such host") {

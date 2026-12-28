@@ -159,7 +159,7 @@ Set `Server.Blobs` to something with `Upload` and `Download`. The library limits
 
 **Open connection.** This works without any setting. The library reports what clients change through JMAP. If something changes in another way, or in another process, call `srv.Changed(account)`. Pass `srv.Close` to `http.Server.RegisterOnShutdown`, so that open connections do not hold up a shutdown.
 
-**Push to an address.** Set `Server.Push` with a store for the subscriptions, and call `srv.Deliver` for each subscription when something changed. When that happens and how often you retry is up to you, so it fits your own job queue. The library only calls public addresses, checks that the client really receives messages, and encrypts them if the client gave keys.
+**Push to an address.** Set `Server.Push` with a store for the subscriptions, and call `srv.Deliver` for each subscription when something changed. When that happens and how often you retry is up to you, so it fits your own job queue. The library only calls public addresses, checks that the client really receives messages, and encrypts them if the client gave keys. With `Push.Client` you send them with a client of your own, which then has to refuse private addresses itself.
 
 ## Before you put it on the internet
 

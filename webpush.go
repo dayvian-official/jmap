@@ -139,10 +139,10 @@ func isPublic(ip netip.Addr) bool {
 	return true
 }
 
-// newPushClient returns a client that only connects to public addresses. It
+// NewPushClient returns a client that only connects to public addresses. It
 // checks the address of the connection itself, after the name is resolved, so
 // changing the DNS in between does not help.
-func newPushClient() *http.Client {
+func NewPushClient() *http.Client {
 	dialer := &net.Dialer{
 		Timeout: 5 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error {
@@ -227,7 +227,7 @@ func (p *Push) post(ctx context.Context, sub *Subscription, message any) error {
 		}
 		req.Header.Set("Authorization", auth)
 	}
-	res, err := p.client.Do(req)
+	res, err := p.Client.Do(req)
 	if err != nil {
 		if e, ok := errors.AsType[*url.Error](err); ok {
 			err = e.Err // the URL is a secret, so keep it out of the log
